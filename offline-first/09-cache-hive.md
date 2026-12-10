@@ -37,8 +37,23 @@ class TaskLocalProvider {
   Future<void> openBox() async => Hive.openBox<Task>(_boxName);
 
   /// null = jamais lu depuis le serveur (cf. 03 §3.1).
-  List<Task>? getAll() =>
-      _meta.get(_fetchedKey) == null ? null : _box.values.toList();
+  List<Task>? getAll() {
+    if (_meta.get(_fetchedKey) == null) return null;
+    return [
+      for (final key in _box.keys)
+        if (_readOrNull(key) case final t? when t.id == key) t, // clé et id concordent
+    ];
+  }
+
+  /// Une entrée illisible vaut absence (§9.6).
+  Task? _readOrNull(Object key) {
+    try {
+      return _box.get(key);
+    } catch (e, st) {
+      reportError(e, st);
+      return null;
+    }
+  }
 
   /// Écriture en masse (liste venue de l'API). Clé = id métier.
   Future<void> save(List<Task> tasks) async {
@@ -95,6 +110,31 @@ Future<void> addTask(Task t) async {
 **Verdict** : ops granulaires **95% du temps** (collections qui grandissent :
 tâches, produits, messages…). « Liste complète » uniquement pour de **petites
 listes stables** (favoris, 5-10 catégories perso).
+
+## 9.6 Une entrée locale illisible vaut absence
+
+La lecture du cache est **stricte et ne lève jamais**. Une entrée corrompue, une
+valeur d'enum inconnue (écrite par une version plus récente de l'app), une clé qui
+ne correspond pas à l'id de l'objet : l'entrée est **absente**, et l'incident part
+au rapport d'erreur. Elle ne fait pas échouer toute la lecture.
+
+```dart
+// Enum : une valeur inconnue ne lève pas.
+final status = TaskStatus.values.asNameMap()[raw]; // null si inconnue
+```
+
+Quand la valeur brute a de l'importance (à renvoyer au serveur telle quelle), on la
+garde à côté plutôt que de la perdre.
+
+**Pourquoi rattraper ici une `TypeError`**, alors que `toFailure` la relance
+([02](02-reseau-et-erreurs.md) §2.4) : le stockage local est une **entrée de
+l'extérieur**, comme une réponse d'API. Une forme inattendue y signale une donnée
+abîmée, pas un défaut du code. La frontière est le `LocalProvider` : rien
+d'illisible ne la franchit.
+
+**Clé contrôlée.** Hive refuse une clé de plus de 255 octets en UTF-8. Une clé
+construite à partir de données (identifiant, adresse) se vérifie ou se condense
+(empreinte) avant l'écriture.
 
 ## 9.5 Intégration Repository
 

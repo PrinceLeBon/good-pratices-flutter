@@ -38,7 +38,8 @@ Repository                                          ← orchestre online/offline
 4. **Données = 2 providers** : `ApiProvider` (remote) + `LocalProvider` (local).
    Le Repository orchestre ; il ne touche jamais la box directement.
 5. **Lecture = `readOnlineFirst`** : réseau/5xx → cache, ou l'échec s'il n'y a pas de
-   copie ; 4xx → `Failure`. Exception : une donnée **critique de fraîcheur** (qui peut
+   copie ; 4xx → `Failure`. Elle rend un `Load<T>` qui dit d'où vient la donnée et de
+   quand elle date. Exception : une donnée **critique de fraîcheur** (qui peut
    être révoquée, expirée ou retirée) ne se sert jamais du cache ([03](03-lecture-offline-first.md) §3.5).
 6. **Écriture offline-first par défaut** : réseau → effet local + file de sync ;
    4xx/5xx → `Failure`. Exception : une écriture que le serveur peut annuler ou
@@ -59,7 +60,8 @@ Repository                                          ← orchestre online/offline
 - [ ] `XxxApiProvider` : appels via `ApiHttp`, lève `ApiHttpException` sur non-2xx
       (via `throwFor`) et sur corps illisible (`unusable: true`).
 - [ ] `XxxLocalProvider` : `Box<X>` typée, ops granulaires (`put`/`putAll`/`get`/`delete`).
-- [ ] Repository (lecture) : `readOnlineFirst`, renvoie `Either<Failure, T>`.
+- [ ] Repository (lecture) : `readOnlineFirst`, renvoie `Either<Failure, Load<T>>`
+      (valeur, date de réception, cause du repli).
 - [ ] Écriture du cache après un succès serveur via `cacheQuietly` (son propre `try`).
 - [ ] Repository (écriture) : politique choisie par écriture (§4.0) ; offline-first
       = online-first + file de sync sur erreur réseau.

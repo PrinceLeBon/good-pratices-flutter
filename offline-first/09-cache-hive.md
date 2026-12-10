@@ -36,13 +36,14 @@ class TaskLocalProvider {
 
   Future<void> openBox() async => Hive.openBox<Task>(_boxName);
 
-  /// null = jamais lu depuis le serveur (cf. 03 §3.1).
-  List<Task>? getAll() {
-    if (_meta.get(_fetchedKey) == null) return null;
-    return [
+  /// null = jamais lu depuis le serveur ; sinon la liste et sa date (cf. 03 §3.1).
+  Received<List<Task>>? getAll() {
+    final fetchedAt = DateTime.tryParse(_meta.get(_fetchedKey) as String? ?? '');
+    if (fetchedAt == null) return null;
+    return Received([
       for (final key in _box.keys)
         if (_readOrNull(key) case final t? when t.id == key) t, // clé et id concordent
-    ];
+    ], fetchedAt);
   }
 
   /// Une entrée illisible vaut absence (§9.5).
@@ -73,7 +74,8 @@ class TaskLocalProvider {
 **Distinguer « jamais lu » de « vide ».** Une box vide ne dit pas si le serveur a
 répondu une liste vide ou si rien n'a jamais été lu. Le marqueur `fetchedAt` le
 dit : sans lui, `getAll` rend `null` et la lecture hors ligne remonte un échec au
-lieu d'un écran vide ([03](03-lecture-offline-first.md)).
+lieu d'un écran vide ([03](03-lecture-offline-first.md)). Il donne aussi la **date
+de réception** que `Load<T>` remonte à l'écran.
 
 **3 façons d'écrire** : `put(key, value)` (clé métier, la plus sûre — à
 privilégier), `putAll(map)` (masse, ex. cache d'une liste API), `add(value)`

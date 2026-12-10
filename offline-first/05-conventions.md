@@ -6,6 +6,8 @@
   `Right` = succès.
 - Le **provider lève** (`ApiHttpException`) ; le **Repository transforme** en
   `Either<Failure, T>` (via `toFailure`).
+- Une **lecture** rend `Either<Failure, Load<T>>` : la valeur, sa date de réception
+  et, si elle vient du cache, l'échec qui a causé le repli ([03](03-lecture-offline-first.md) §3.2).
 - En test, comparer le **contenu** (`getOrElse`), pas l'objet `Right`.
 
 **Forme équivalente acceptée : `Result<T>` scellé.** Un projet peut remplacer

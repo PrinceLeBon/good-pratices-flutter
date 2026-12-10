@@ -46,28 +46,47 @@ Future<void> cacheQuietly(Future<void> Function() write) async {
   }
 }
 
+/// Ce que rend le cache : la valeur et sa date de réception.
+final class Received<T> {
+  const Received(this.value, this.receivedAt);
+  final T value;
+  final DateTime receivedAt;
+}
+
+/// Ce que rend une lecture : la valeur, sa date, et pourquoi elle n'est pas fraîche.
+final class Load<T> {
+  const Load(this.value, {required this.receivedAt, this.staleBecause});
+  final T value;
+  final DateTime receivedAt;
+  final Failure? staleBecause; // null = fraîche ; sinon l'échec qui a causé le repli
+  bool get isStale => staleBecause != null;
+}
+
 /// online-first ; réseau/5xx → cache local, ou l'échec s'il n'y en a pas ;
 /// 4xx → Left(Failure).
-Future<Either<Failure, T>> readOnlineFirst<T>({
+Future<Either<Failure, Load<T>>> readOnlineFirst<T>({
   required ConnectivityService connectivity,
-  required FutureOr<T?> Function() readLocal,  // null = jamais lu ; ex. local.getAll()
+  required FutureOr<Received<T>?> Function() readLocal, // null = jamais lu ; ex. local.getAll()
   required Future<T> Function() fetchRemote,    // ex. remote.getAll()
   Future<void> Function(T remote)? cache,       // ex. local.save(data) ; cf. 06 §6.4
   T Function(T value)? postProcess,             // ex. tri, appliqué local ET distant
 }) async {
   T finalize(T v) => postProcess != null ? postProcess(v) : v;
 
-  Future<Either<Failure, T>> fallback(Failure cause) async {
+  Future<Either<Failure, Load<T>>> fallback(Failure cause) async {
     final local = await readLocal();
-    return local == null ? Left(cause) : Right(finalize(local));
+    if (local == null) return Left(cause);
+    return Right(Load(finalize(local.value),
+        receivedAt: local.receivedAt, staleBecause: cause));
   }
 
   try {
     if (await connectivity.checkConnection()) {
       try {
         final remote = await fetchRemote();
+        final receivedAt = DateTime.now().toUtc();
         if (cache != null) await cacheQuietly(() => cache(remote));
-        return Right(finalize(remote));
+        return Right(Load(finalize(remote), receivedAt: receivedAt));
       } catch (e, st) {
         if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
         return Left(toFailure(e, st)); // 4xx -> Failure typé (cf. 02)
@@ -85,6 +104,12 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
 lecture **réussie** deviendrait un `Left`. L'écran afficherait une erreur alors que
 le serveur a répondu.
 
+**Dire d'où vient la donnée.** `Load<T>` porte la date de réception et, en cas de
+repli, l'échec qui l'a causé. L'écran peut afficher « hors ligne, données du
+3 décembre » au lieu de présenter une copie ancienne comme fraîche, et le suivi
+des erreurs peut **compter les replis** sans rien deviner. Le cache garde donc la
+date de réception avec la valeur ([09](09-cache-hive.md) §9.2).
+
 ## 3.3 Usage dans un Repository (remote + local)
 
 ```dart
@@ -94,7 +119,7 @@ class AlimentRepository {
   final ConnectivityService connectivity;
   AlimentRepository(this.remote, this.local, this.connectivity);
 
-  Future<Either<Failure, List<Aliment>>> getAliments() {
+  Future<Either<Failure, Load<List<Aliment>>>> getAliments() {
     return readOnlineFirst<List<Aliment>>(
       connectivity: connectivity,
       readLocal: () => local.getAll(),
@@ -115,33 +140,52 @@ Helper **pur** → un seul test couvre la politique de **tous** les repos. Faux
 `ConnectivityService` (override `checkConnection`).
 
 ```dart
-test('online + erreur réseau → cache local', () async {
+final _t0 = DateTime.utc(2026, 12, 3);
+List<int> valueOf(Either<Failure, Load<List<int>>> r) =>
+    r.fold((_) => [-1], (l) => l.value);
+
+test('online + erreur réseau → cache local, marqué ancien', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
-    readLocal: () => [9, 9],
+    readLocal: () => Received([9, 9], _t0),
     fetchRemote: () async => throw Exception('TimeoutException'),
   );
-  expect(r.getOrElse(() => []), [9, 9]);
+  expect(valueOf(r), [9, 9]);
+  r.fold((_) => fail('Left inattendu'), (l) {
+    expect(l.staleBecause, isA<NetworkFailure>());
+    expect(l.receivedAt, _t0);
+  });
 });
 
 test('online + 5xx → cache local', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
-    readLocal: () => [5],
+    readLocal: () => Received([5], _t0),
     fetchRemote: () async => throw ApiHttpException(statusCode: 503, message: 'down'),
   );
-  expect(r.getOrElse(() => []), [5]);
+  expect(valueOf(r), [5]);
+});
+
+test('online + succès → valeur fraîche', () async {
+  final r = await readOnlineFirst<List<int>>(
+    connectivity: _FakeConnectivity(true),
+    readLocal: () => Received([9], _t0),
+    fetchRemote: () async => [1],
+  );
+  r.fold((_) => fail('Left inattendu'), (l) {
+    expect(l.value, [1]);
+    expect(l.isStale, isFalse);
+  });
 });
 
 test('online + 401 → Left(AuthFailure)', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
-    readLocal: () => [9],
+    readLocal: () => Received([9], _t0),
     fetchRemote: () async =>
         throw ApiHttpException(statusCode: 401, message: 'x', withCurrentToken: true),
   );
-  expect(r.isLeft(), isTrue);
-  r.fold((f) => expect(f, isA<AuthFailure>()), (_) {});
+  r.fold((f) => expect(f, isA<AuthFailure>()), (_) => fail('Right inattendu'));
 });
 
 test('hors ligne + rien en cache → Left(NetworkFailure)', () async {
@@ -156,14 +200,14 @@ test('hors ligne + rien en cache → Left(NetworkFailure)', () async {
 test('hors ligne + cache vide mais déjà lu → Right([])', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(false),
-    readLocal: () => <int>[],
+    readLocal: () => Received(<int>[], _t0),
     fetchRemote: () async => [1],
   );
-  expect(r.getOrElse(() => [-1]), isEmpty);
+  expect(valueOf(r), isEmpty);
 });
 ```
 
-> Comparer le **contenu** (`getOrElse`) et non l'objet `Right` (égalité de listes
+> Comparer le **contenu** (`l.value`) et non l'objet `Right` (égalité de listes
 > par identité).
 
 ## 3.5 Lecture critique de fraîcheur : jamais de cache

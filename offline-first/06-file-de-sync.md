@@ -86,7 +86,7 @@ identifiants qui ont une **écriture en attente** dans la file, **échecs compri
 ```dart
 Future<void> mirror(List<Bien> fromServer) async {
   final pending = await sync.unsyncedClientIds(); // échecs compris
-  final current = {for (final b in local.getAll() ?? <Bien>[]) b.clientId: b};
+  final current = {for (final b in local.getAll()?.value ?? <Bien>[]) b.clientId: b};
   final next = <Bien>[
     for (final s in fromServer)
       pending.contains(s.clientId) && current[s.clientId] != null

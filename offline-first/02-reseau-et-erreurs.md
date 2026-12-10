@@ -131,7 +131,7 @@ réponse inexploitable.
 **Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
 
 ```dart
-try { ... } on ApiHttpException { rethrow; } catch (e) { throw Exception('Réseau: $e'); }
+try { ... } on ApiHttpException { rethrow; } on Exception catch (e) { throw Exception('Réseau: $e'); }
 ```
 
 **Interdits** : `throw Exception('Failed: ${res.body}')` (perd le code) ; classe
@@ -185,7 +185,9 @@ réseau d'une session expirée.
 **Mapping erreur → `Failure`** (fait dans le Repository / `readOnlineFirst`) :
 
 ```dart
-Failure toFailure(Object e) {
+Failure toFailure(Object e, [StackTrace? st]) {
+  // Défaut du code : il plante, il ne devient pas un message (voir plus bas).
+  if (e is Error) Error.throwWithStackTrace(e, st ?? StackTrace.current);
   if (isNetworkError(e)) return const NetworkFailure();
   if (e is ApiHttpException) {
     if (e.statusCode == 401) {
@@ -200,6 +202,17 @@ Failure toFailure(Object e) {
   return UnknownFailure(e.toString());
 }
 ```
+
+**Une erreur de programmation n'est pas un `Failure`.** En Dart, `Exception`
+signale une situation prévisible (réseau, serveur, saisie) ; `Error` signale un
+défaut du code (`StateError`, `TypeError`, `ArgumentError`, appel sans
+configuration, état impossible). `toFailure` relance une `Error` avec sa **pile
+d'origine** (`Error.throwWithStackTrace`) : elle plante en développement et
+remonte au rapport d'erreur, au lieu d'afficher « erreur inconnue » et de
+disparaître. D'où les `catch (e, st)` qui transmettent la pile à `toFailure`.
+
+Une forme de réponse inattendue n'est pas un défaut du code : le provider l'a
+déjà convertie en réponse inexploitable (§2.2.1) avant ce point.
 
 **401 et 403 ne disent pas la même chose.**
 

@@ -47,18 +47,18 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
         final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
         await local.save(created);
         return Right(created);
-      } catch (e) {
+      } catch (e, st) {
         if (isNetworkError(e)) {
           if (isReplay) return Left(const NetworkFailure()); // replay : laisser pending
           return _createXOffline(input);
         }
-        return Left(toFailure(e)); // 4xx/5xx : erreur métier, pas de fallback
+        return Left(toFailure(e, st)); // 4xx/5xx : erreur métier, pas de fallback
       }
     }
     if (isReplay) return Left(const NetworkFailure());
     return _createXOffline(input);
-  } catch (e) {
-    return Left(toFailure(e));
+  } catch (e, st) {
+    return Left(toFailure(e, st));
   }
 }
 

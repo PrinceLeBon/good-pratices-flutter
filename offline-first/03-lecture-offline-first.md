@@ -59,14 +59,14 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
         final remote = await fetchRemote();
         if (cache != null) await cache(remote);
         return Right(finalize(remote));
-      } catch (e) {
-        if (_serveLocalOnFailure(e)) return fallback(toFailure(e));
-        return Left(toFailure(e)); // 4xx -> Failure typé (cf. 02)
+      } catch (e, st) {
+        if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
+        return Left(toFailure(e, st)); // 4xx -> Failure typé (cf. 02)
       }
     }
     return fallback(const NetworkFailure());
-  } catch (e) {
-    return Left(toFailure(e));
+  } catch (e, st) {
+    return Left(toFailure(e, st));
   }
 }
 ```
@@ -171,8 +171,8 @@ Future<Either<Failure, Certificate>> verify(String id) async {
   if (!await connectivity.checkConnection()) return const Left(NetworkFailure());
   try {
     return Right(await remote.verify(id));
-  } catch (e) {
-    return Left(toFailure(e));
+  } catch (e, st) {
+    return Left(toFailure(e, st));
   }
 }
 ```

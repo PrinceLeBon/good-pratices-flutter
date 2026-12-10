@@ -30,21 +30,35 @@ granulaires → chaque écriture n'affecte **qu'une entrée** (performant, scala
 ```dart
 class TaskLocalProvider {
   static const _boxName = 'tasksBox';
+  static const _fetchedKey = 'tasks.fetchedAt';
   Box<Task> get _box => Hive.box<Task>(_boxName);
+  Box get _meta => Hive.box('cache_meta'); // box de réglages, cf. 9.3
 
   Future<void> openBox() async => Hive.openBox<Task>(_boxName);
 
-  List<Task> getAll() => _box.values.toList();
+  /// null = jamais lu depuis le serveur (cf. 03 §3.1).
+  List<Task>? getAll() =>
+      _meta.get(_fetchedKey) == null ? null : _box.values.toList();
 
   /// Écriture en masse (liste venue de l'API). Clé = id métier.
-  Future<void> save(List<Task> tasks) async =>
-      _box.putAll({for (final t in tasks) t.id!: t});
+  Future<void> save(List<Task> tasks) async {
+    await _box.putAll({for (final t in tasks) t.id!: t});
+    await _meta.put(_fetchedKey, DateTime.now().toUtc().toIso8601String());
+  }
 
   Future<void> put(Task t) async => _box.put(t.id, t);   // create/update
   Future<void> delete(int id) async => _box.delete(id);
-  Future<void> clear() async => _box.clear();
+  Future<void> clear() async {
+    await _box.clear();
+    await _meta.delete(_fetchedKey);
+  }
 }
 ```
+
+**Distinguer « jamais lu » de « vide ».** Une box vide ne dit pas si le serveur a
+répondu une liste vide ou si rien n'a jamais été lu. Le marqueur `fetchedAt` le
+dit : sans lui, `getAll` rend `null` et la lecture hors ligne remonte un échec au
+lieu d'un écran vide ([03](03-lecture-offline-first.md)).
 
 **3 façons d'écrire** : `put(key, value)` (clé métier, la plus sûre — à
 privilégier), `putAll(map)` (masse, ex. cache d'une liste API), `add(value)`

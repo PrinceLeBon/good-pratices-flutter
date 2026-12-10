@@ -11,10 +11,19 @@ Objectif : **une liste ne se vide jamais** à cause d'un timeout.
 | Réseau KO (timeout/socket) | **cache local** (`Right`) |
 | Serveur en panne (5xx) | **cache local** (`Right`) |
 | Hors ligne | **cache local** (`Right`) |
+| Réseau KO, 5xx ou hors ligne, **sans copie locale** | **`Left`** de l'échec qui a causé le repli (`NetworkFailure`, `ServerFailure`) |
 | Erreur client 4xx (ex. 401) | **`Left(Failure)`** |
 
 Pourquoi 5xx → cache mais 4xx → `Failure` : une panne serveur est transitoire ;
 une erreur client (401/400) doit remonter pour que l'app réagisse (reconnexion).
+
+**Sans copie locale, le repli rend un échec, pas une liste vide.** « Vous n'avez
+rien » et « je ne sais pas » sont deux écrans différents. Un `Right([])` servi à
+quelqu'un qui n'a jamais eu de réseau lui affirme qu'il n'a aucune donnée. D'où
+la convention de `readLocal` : il rend **`null` quand rien n'a jamais été lu**, et
+une liste vide seulement quand le serveur a réellement répondu une liste vide. Le
+`LocalProvider` garde donc trace d'une lecture réussie (par exemple une clé
+`fetchedAt` dans la box), puisqu'une box vide ne dit pas si elle a déjà été remplie.
 
 ## 3.2 Le helper
 
@@ -25,15 +34,22 @@ import 'package:dartz/dartz.dart';
 bool _serveLocalOnFailure(Object e) =>
     isNetworkError(e) || (e is HttpException && e.isServerError);
 
-/// online-first ; réseau/5xx → cache local ; 4xx → Left(Failure).
+/// online-first ; réseau/5xx → cache local, ou l'échec s'il n'y en a pas ;
+/// 4xx → Left(Failure).
 Future<Either<Failure, T>> readOnlineFirst<T>({
   required ConnectivityService connectivity,
-  required FutureOr<T> Function() readLocal,   // ex. local.getAll()
+  required FutureOr<T?> Function() readLocal,  // null = jamais lu ; ex. local.getAll()
   required Future<T> Function() fetchRemote,    // ex. remote.getAll()
   Future<void> Function(T remote)? cache,       // ex. local.save(data)
   T Function(T value)? postProcess,             // ex. tri, appliqué local ET distant
 }) async {
   T finalize(T v) => postProcess != null ? postProcess(v) : v;
+
+  Future<Either<Failure, T>> fallback(Failure cause) async {
+    final local = await readLocal();
+    return local == null ? Left(cause) : Right(finalize(local));
+  }
+
   try {
     if (await connectivity.checkConnection()) {
       try {
@@ -41,11 +57,11 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
         if (cache != null) await cache(remote);
         return Right(finalize(remote));
       } catch (e) {
-        if (_serveLocalOnFailure(e)) return Right(finalize(await readLocal()));
+        if (_serveLocalOnFailure(e)) return fallback(toFailure(e));
         return Left(toFailure(e)); // 4xx -> Failure typé (cf. 02)
       }
     }
-    return Right(finalize(await readLocal()));
+    return fallback(const NetworkFailure());
   } catch (e) {
     return Left(toFailure(e));
   }
@@ -108,6 +124,24 @@ test('online + 401 → Left(AuthFailure)', () async {
   );
   expect(r.isLeft(), isTrue);
   r.fold((f) => expect(f, isA<AuthFailure>()), (_) {});
+});
+
+test('hors ligne + rien en cache → Left(NetworkFailure)', () async {
+  final r = await readOnlineFirst<List<int>>(
+    connectivity: _FakeConnectivity(false),
+    readLocal: () => null,
+    fetchRemote: () async => [1],
+  );
+  r.fold((f) => expect(f, isA<NetworkFailure>()), (_) => fail('Right inattendu'));
+});
+
+test('hors ligne + cache vide mais déjà lu → Right([])', () async {
+  final r = await readOnlineFirst<List<int>>(
+    connectivity: _FakeConnectivity(false),
+    readLocal: () => <int>[],
+    fetchRemote: () async => [1],
+  );
+  expect(r.getOrElse(() => [-1]), isEmpty);
 });
 ```
 

@@ -8,6 +8,24 @@
   `Either<Failure, T>` (via `toFailure`).
 - En test, comparer le **contenu** (`getOrElse`), pas l'objet `Right`.
 
+**Forme équivalente acceptée : `Result<T>` scellé.** Un projet peut remplacer
+`Either` par un type Dart 3 sans dépendance :
+
+```dart
+sealed class Result<T> { const Result(); }
+final class Ok<T>  extends Result<T> { const Ok(this.value);    final T value; }
+final class Err<T> extends Result<T> { const Err(this.failure); final Failure failure; }
+```
+
+Les deux formes portent le même `Failure` scellé ; seul l'emballage change. Un
+projet choisit l'une et s'y tient, il ne les mélange pas.
+
+**Interdit : `Either<String, T>`.** Le texte d'erreur ne se prête à aucune réaction
+par type. Dans un projet qui l'utilise encore, le code neuf rend un `Failure`, et
+l'existant migre une fonctionnalité à la fois selon le §5.4 : introduire `Failure`
+et `toFailure`, passer les dépôts d'une fonctionnalité et leurs appelants, puis
+retirer l'ancienne signature.
+
 ## 5.2 Commentaires : minimal, « pourquoi » seulement
 
 - **Garder** : le *pourquoi* non évident (repli 5xx, `on HttpException { rethrow }`,
@@ -28,6 +46,9 @@ grep -r "contains('SocketException')" → aucun (utiliser isNetworkError)
 ```
 
 ## 5.4 Migration progressive (pas de big-bang)
+
+Cette démarche vaut pour toute mise en conformité, y compris le passage de
+`Either<String, T>` à `Either<Failure, T>`.
 
 1. **Expand** — créer les helpers partagés + tests, migrer 1-2 cas pilotes.
 2. **Migrate** — migrer les lectures visibles (listes + pull-to-refresh), par lots.

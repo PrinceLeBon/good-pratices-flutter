@@ -98,6 +98,12 @@ class CacheFailure   extends Failure { const CacheFailure([super.m = 'Erreur loc
 class UnknownFailure extends Failure { const UnknownFailure(super.m); }
 ```
 
+**Pourquoi `sealed`.** Un `switch` sur un `Failure` scellé est vérifié par le
+compilateur : un cas oublié ne compile pas. C'est ce qui permet au state layer de
+**réagir par type** ([08](08-etat-agnostique.md)). Un `Either<String, T>` l'empêche :
+le `fold` ne reçoit qu'un texte, et plus aucun code ne peut distinguer une panne
+réseau d'une session expirée.
+
 **Mapping erreur → `Failure`** (fait dans le Repository / `readOnlineFirst`) :
 
 ```dart

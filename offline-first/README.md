@@ -37,7 +37,11 @@ Repository                                          ← orchestre online/offline
    Le Repository orchestre ; il ne touche jamais la box directement.
 5. **Lecture = `readOnlineFirst`** : réseau/5xx → cache ; 4xx → `Failure`.
 6. **Écriture offline-first** : réseau → effet local + file de sync ; 4xx/5xx → `Failure`.
-7. **Contrat Repository = `Either<Failure, T>`** — agnostique du state management.
+7. **Contrat Repository = `Either<Failure, T>`**, agnostique du state management.
+   `Failure` est une `sealed class` : le compilateur vérifie que chaque cas est traité.
+   Forme équivalente acceptée : un `Result<T>` scellé (`Ok` / `Err`), voir [05](05-conventions.md).
+   `Either<String, T>` est interdit dans le code neuf ; le code existant migre par
+   fonctionnalité (§5.4).
 
 ## Checklist (nouveau module)
 

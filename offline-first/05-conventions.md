@@ -52,7 +52,7 @@ Cette démarche vaut pour toute mise en conformité, y compris le passage de
 
 1. **Expand** — créer les helpers partagés + tests, migrer 1-2 cas pilotes.
 2. **Migrate** — migrer les lectures visibles (listes + pull-to-refresh), par lots.
-3. **Contract** — dédupliquer, harmoniser les providers (lever `ApiHttpException`).
+3. **Contract** : dédupliquer, harmoniser les providers (lever `ApiHttpException`).
 
 Chaque étape = un commit isolé, `analyze` + tests verts.
 

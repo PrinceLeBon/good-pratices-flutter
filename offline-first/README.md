@@ -7,7 +7,7 @@ Bonnes pratiques pour les couches **données** (providers remote/local) et
 ## Sommaire
 
 1. [Architecture en couches](01-architecture-couches.md)
-2. [Réseau, erreurs & `Failure`](02-reseau-et-erreurs.md) — `ApiHttp`, `ApiHttpException`, `isNetworkError`, taxonomie `Failure`
+2. [Réseau, erreurs & `Failure`](02-reseau-et-erreurs.md) : `ApiHttp`, `ApiHttpException`, `isNetworkError`, taxonomie `Failure`
 3. [Lecture offline-first](03-lecture-offline-first.md) — `readOnlineFirst`
 4. [Écriture offline-first](04-ecriture-offline-first.md) — effet local optimiste
 5. [Conventions](05-conventions.md) — `Either`, commentaires, DRY, tests
@@ -31,7 +31,9 @@ Repository                                          ← orchestre online/offline
 ## Les invariants non négociables
 
 1. **Tout HTTP via un seul client avec timeout** (`ApiHttp`). Jamais de `http` brut.
-2. **Une seule `ApiHttpException` typée** (statusCode). Providers la lèvent sur non-2xx.
+2. **Une seule `ApiHttpException` typée** (statusCode, code métier, noms des champs).
+   Providers la lèvent sur non-2xx et sur réponse inexploitable (rangée avec les 5xx).
+   Jamais le corps de la réponse dedans ([02](02-reseau-et-erreurs.md) §2.2).
 3. **Une seule `isNetworkError`**. Jamais de copie ni de `.contains('SocketException')`.
 4. **Données = 2 providers** : `ApiProvider` (remote) + `LocalProvider` (local).
    Le Repository orchestre ; il ne touche jamais la box directement.
@@ -47,13 +49,18 @@ Repository                                          ← orchestre online/offline
    Forme équivalente acceptée : un `Result<T>` scellé (`Ok` / `Err`), voir [05](05-conventions.md).
    `Either<String, T>` est interdit dans le code neuf ; le code existant migre par
    fonctionnalité (§5.4).
+8. **`toFailure` est la seule table erreur → `Failure`.** 401 = session expirée
+   seulement avec le jeton courant ; 403 = refus de droit, jamais une déconnexion ;
+   une `Error` (défaut du code) est relancée avec sa pile, jamais convertie.
 
 ## Checklist (nouveau module)
 
 - [ ] `data/models/`, `data/providers/`, `data/repositories/`.
-- [ ] `XxxApiProvider` : appels via `ApiHttp`, lève `ApiHttpException` sur non-2xx.
+- [ ] `XxxApiProvider` : appels via `ApiHttp`, lève `ApiHttpException` sur non-2xx
+      (via `throwFor`) et sur corps illisible (`unusable: true`).
 - [ ] `XxxLocalProvider` : `Box<X>` typée, ops granulaires (`put`/`putAll`/`get`/`delete`).
 - [ ] Repository (lecture) : `readOnlineFirst`, renvoie `Either<Failure, T>`.
+- [ ] Écriture du cache après un succès serveur via `cacheQuietly` (son propre `try`).
 - [ ] Repository (écriture) : politique choisie par écriture (§4.0) ; offline-first
       = online-first + file de sync sur erreur réseau.
 - [ ] Lectures critiques de fraîcheur repérées et servies sans cache (§3.5).

@@ -23,7 +23,7 @@ class ApiHttp {
 }
 ```
 
-## 2.2 Exception HTTP typée — `ApiHttpException` (côté provider)
+## 2.2 Exception HTTP typée : `ApiHttpException` (côté provider)
 
 Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**, le
 **code métier** de l'enveloppe s'il existe, et les **noms** des champs refusés.

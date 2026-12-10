@@ -25,14 +25,21 @@ class ApiHttp {
 
 ## 2.2 Exception HTTP typée — `ApiHttpException` (côté provider)
 
-Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**.
+Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**, le
+**code métier** de l'enveloppe s'il existe, et les **noms** des champs refusés.
 
 ```dart
 class ApiHttpException implements Exception {
   final int statusCode;
-  final String message;
-  final String? body;
-  ApiHttpException({required this.statusCode, required this.message, this.body});
+  final String message;      // écrit par l'app, jamais le corps de la réponse
+  final String? errorCode;   // code métier de l'enveloppe (ex. 'QUOTA_REACHED')
+  final List<String> fields; // noms des champs refusés, jamais leurs valeurs
+  ApiHttpException({
+    required this.statusCode,
+    required this.message,
+    this.errorCode,
+    this.fields = const [],
+  });
 
   bool get isServerError => statusCode >= 500 && statusCode < 600;
   bool get isClientError => statusCode >= 400 && statusCode < 500;
@@ -52,9 +59,20 @@ Future<List<Aliment>> getAliments(String fermeId, String token) async {
     return (json.decode(res.body) as List).map((e) => Aliment.fromMap(e)).toList();
   }
   throw ApiHttpException(
-      statusCode: res.statusCode, message: 'Failed to load aliments', body: res.body);
+    statusCode: res.statusCode,
+    message: 'Failed to load aliments',
+    errorCode: readErrorCode(res.body),  // ex. json['code']
+    fields: readFieldNames(res.body),    // ex. (json['errors'] as Map).keys
+  );
 }
 ```
+
+**Jamais le corps de la réponse.** L'exception finit dans les journaux et le
+rapport d'erreur. Or un corps peut porter un jeton, et une réponse de validation
+peut renvoyer la saisie : vécu (Teddy), un mot de passe en clair. Même règle pour
+le message d'une `FormatException`, qui cite le texte qu'elle n'a pas su lire. On
+garde le **statut**, le **code métier** et les **noms** des champs : c'est ce qui
+sert au diagnostic (« le champ `phone` est refusé »), sans aucune valeur saisie.
 
 **Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
 

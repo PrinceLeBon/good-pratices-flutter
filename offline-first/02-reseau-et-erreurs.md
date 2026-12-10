@@ -34,11 +34,13 @@ class ApiHttpException implements Exception {
   final String message;      // écrit par l'app, jamais le corps de la réponse
   final String? errorCode;   // code métier de l'enveloppe (ex. 'QUOTA_REACHED')
   final List<String> fields; // noms des champs refusés, jamais leurs valeurs
+  final bool withCurrentToken; // l'appel portait le jeton de la session courante
   ApiHttpException({
     required this.statusCode,
     required this.message,
     this.errorCode,
     this.fields = const [],
+    this.withCurrentToken = false,
   });
 
   bool get isServerError => statusCode >= 500 && statusCode < 600;
@@ -73,6 +75,11 @@ peut renvoyer la saisie : vécu (Teddy), un mot de passe en clair. Même règle 
 le message d'une `FormatException`, qui cite le texte qu'elle n'a pas su lire. On
 garde le **statut**, le **code métier** et les **noms** des champs : c'est ce qui
 sert au diagnostic (« le champ `phone` est refusé »), sans aucune valeur saisie.
+
+**`withCurrentToken`** vaut vrai si la requête portait un jeton **et** que ce jeton
+est encore celui de la session quand la réponse arrive. Le client qui ajoute
+l'en-tête `Authorization` le calcule (`sent != null && sent == session.currentToken`).
+Il ne garde jamais le jeton lui-même dans l'exception.
 
 **Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
 
@@ -115,7 +122,8 @@ sealed class Failure {
 }
 class NetworkFailure extends Failure { const NetworkFailure([super.m = 'Pas de connexion']); }
 class ServerFailure  extends Failure { final int? code; const ServerFailure(super.m, {this.code}); } // 5xx
-class AuthFailure    extends Failure { const AuthFailure([super.m = 'Session expirée']); }           // 401/403
+class AuthFailure      extends Failure { const AuthFailure([super.m = 'Session expirée']); }    // 401 + jeton courant
+class ForbiddenFailure extends Failure { const ForbiddenFailure([super.m = 'Accès refusé']); }  // 403
 class ClientFailure  extends Failure { final int? code; const ClientFailure(super.m, {this.code}); } // autres 4xx
 class CacheFailure   extends Failure { const CacheFailure([super.m = 'Erreur locale']); }
 class UnknownFailure extends Failure { const UnknownFailure(super.m); }
@@ -133,13 +141,29 @@ réseau d'une session expirée.
 Failure toFailure(Object e) {
   if (isNetworkError(e)) return const NetworkFailure();
   if (e is ApiHttpException) {
+    if (e.statusCode == 401) {
+      return e.withCurrentToken
+          ? AuthFailure(e.message)                  // session expirée
+          : ClientFailure(e.message, code: 401);    // identifiants, ou session déjà fermée
+    }
     if (e.isServerError) return ServerFailure(e.message, code: e.statusCode);
-    if (e.statusCode == 401 || e.statusCode == 403) return AuthFailure(e.message);
+    if (e.statusCode == 403) return ForbiddenFailure(e.message);
     if (e.isClientError) return ClientFailure(e.message, code: e.statusCode);
   }
   return UnknownFailure(e.toString());
 }
 ```
+
+**401 et 403 ne disent pas la même chose.**
+
+- **403** : le serveur connaît l'utilisateur et lui refuse ce droit. La session
+  reste valide. La déconnecter lui ferait perdre sa session pour un simple refus.
+- **401 avec le jeton courant** : la session a expiré, c'est le seul cas qui mène à
+  la reconnexion.
+- **401 sans jeton** : la connexion elle-même est refusée (identifiants faux). C'est
+  une erreur de saisie, affichée sur l'écran de connexion.
+- **401 avec un jeton qui n'est plus courant** : la réponse arrive après une
+  déconnexion ou un renouvellement du jeton. Elle ne déclenche aucune déconnexion.
 
 > `Failure.message` donne toujours un texte affichable → l'affichage simple reste
 > trivial, tout en permettant au state layer de **réagir par type** (voir

@@ -15,7 +15,8 @@ Future<Either<Failure, List<Aliment>>> getAliments();
 ```
 
 Réaction fine possible grâce au `Failure` typé (cf. [02](02-reseau-et-erreurs.md)) :
-`AuthFailure` → reconnexion, `NetworkFailure` → bandeau hors-ligne, etc.
+`AuthFailure` → reconnexion, `ForbiddenFailure` → message « accès refusé » sans
+toucher à la session, `NetworkFailure` → bandeau hors-ligne, etc.
 
 `Failure` étant scellé, un `switch` qui liste tous les cas sans `_` est vérifié par
 le compilateur : ajouter un type de `Failure` signale chaque écran qui ne le traite
@@ -40,7 +41,7 @@ class AlimentCubit extends Cubit<AlimentState> {
     final res = await repo.getAliments();
     res.fold(
       (f) => switch (f) {
-        AuthFailure() => emit(AlimentNeedLogin()),
+        AuthFailure() => emit(AlimentNeedLogin()), // 401 avec jeton courant seulement
         _             => emit(AlimentError(f.message)),
       },
       (items) => emit(AlimentLoaded(items)),

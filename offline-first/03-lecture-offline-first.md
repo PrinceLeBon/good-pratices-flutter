@@ -123,7 +123,8 @@ test('online + 401 → Left(AuthFailure)', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
     readLocal: () => [9],
-    fetchRemote: () async => throw ApiHttpException(statusCode: 401, message: 'x'),
+    fetchRemote: () async =>
+        throw ApiHttpException(statusCode: 401, message: 'x', withCurrentToken: true),
   );
   expect(r.isLeft(), isTrue);
   r.fold((f) => expect(f, isA<AuthFailure>()), (_) {});

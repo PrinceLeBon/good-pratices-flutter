@@ -35,15 +35,17 @@ class ApiHttpException implements Exception {
   final String? errorCode;   // code métier de l'enveloppe (ex. 'QUOTA_REACHED')
   final List<String> fields; // noms des champs refusés, jamais leurs valeurs
   final bool withCurrentToken; // l'appel portait le jeton de la session courante
+  final bool unusable;         // réponse inexploitable (§2.2.1)
   ApiHttpException({
     required this.statusCode,
     required this.message,
     this.errorCode,
     this.fields = const [],
     this.withCurrentToken = false,
+    this.unusable = false,
   });
 
-  bool get isServerError => statusCode >= 500 && statusCode < 600;
+  bool get isServerError => unusable || (statusCode >= 500 && statusCode < 600);
   bool get isClientError => statusCode >= 400 && statusCode < 500;
 
   @override
@@ -57,15 +59,19 @@ Provider (lecture) :
 Future<List<Aliment>> getAliments(String fermeId, String token) async {
   final res = await ApiHttp.get(Uri.parse('$_baseUrl/$fermeId'),
       headers: {'Authorization': 'Bearer $token'});
-  if (res.statusCode >= 200 && res.statusCode < 300) {
-    return (json.decode(res.body) as List).map((e) => Aliment.fromMap(e)).toList();
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throwFor(res, 'Failed to load aliments',
+        withCurrentToken: token == session.currentToken); // §2.2.1
   }
-  throw ApiHttpException(
-    statusCode: res.statusCode,
-    message: 'Failed to load aliments',
-    errorCode: readErrorCode(res.body),  // ex. json['code']
-    fields: readFieldNames(res.body),    // ex. (json['errors'] as Map).keys
-  );
+  try {
+    return (json.decode(res.body) as List)
+        .map((e) => Aliment.fromMap(e as Map<String, dynamic>))
+        .toList();
+  } on Object {
+    // Forme inattendue : panne serveur, pas un bug de l'app (§2.2.1).
+    throw ApiHttpException(
+        statusCode: res.statusCode, message: 'Réponse illisible', unusable: true);
+  }
 }
 ```
 
@@ -80,6 +86,47 @@ sert au diagnostic (« le champ `phone` est refusé »), sans aucune valeur sais
 est encore celui de la session quand la réponse arrive. Le client qui ajoute
 l'en-tête `Authorization` le calcule (`sent != null && sent == session.currentToken`).
 Il ne garde jamais le jeton lui-même dans l'exception.
+
+### 2.2.1 Réponse inexploitable : une panne passagère
+
+Une réponse que l'app ne sait pas lire est une **panne côté serveur**, quel que
+soit son statut : page HTML, portail captif d'un wifi public, corps non JSON, JSON
+d'une autre forme que prévu, 2xx au corps illisible. Elle lève une
+`ApiHttpException` avec `unusable: true`, que `isServerError` range avec les 5xx :
+la lecture sert le cache, et le filtre du rapport d'erreur l'écarte.
+
+Sans cette règle, un portail captif qui répond 403 en HTML passe pour un refus de
+droit, voire une session expirée.
+
+Seul un **401 avec le jeton courant** passe avant : c'est une vraie fin de session,
+même si le corps est illisible. D'où un point unique qui construit l'exception :
+
+```dart
+Never throwFor(http.Response res, String message, {required bool withCurrentToken}) {
+  if (res.statusCode == 401 && withCurrentToken) {
+    throw ApiHttpException(statusCode: 401, message: message, withCurrentToken: true);
+  }
+  final body = tryDecodeJson(res.body); // null si ce n'est pas du JSON
+  if (body is! Map<String, dynamic>) {
+    throw ApiHttpException(statusCode: res.statusCode, message: message, unusable: true);
+  }
+  throw ApiHttpException(
+    statusCode: res.statusCode,
+    message: message,
+    errorCode: body['code'] as String?,
+    fields: readFieldNames(body),
+  );
+}
+```
+
+Côté succès, le décodage d'un 2xx est protégé de la même façon : une erreur de
+lecture (`FormatException`, ou `TypeError` d'un cast sur une forme inattendue)
+devient `ApiHttpException(unusable: true)` **dans le provider**, avant d'atteindre
+`toFailure` (§2.4).
+
+Pour un fichier, la nature se juge aux **octets**, pas à l'en-tête `content-type` :
+un PDF commence par `%PDF`. Une page HTML servie en `application/pdf` est une
+réponse inexploitable.
 
 **Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
 

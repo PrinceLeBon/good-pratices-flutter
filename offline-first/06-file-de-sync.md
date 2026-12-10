@@ -66,16 +66,61 @@ Offline, on a généré un **id local (uuid)**. Au replay, le serveur renvoie so
    entités référencent cet id.
 2. **Miroir complet** : pour les familles « id généré serveur sans référence
    externe » (ex. réajustements), on **remplace la liste locale** par la liste
-   serveur au refresh — pas besoin de mapping.
+   serveur au refresh, sans besoin de mapping. Deux garde-fous s'imposent
+   (§6.4.1 et §6.4.2).
 
 Astuce **forward de l'id local** : si le backend accepte de créer avec l'id
 fourni, envoyer l'id local → `idLocal == idServeur`, plus de réconciliation à
 faire (utilisé pour les référentiels comme les catégories).
 
+### 6.4.1 La relecture n'écrase jamais ce qui attend dans la file
+
+Remplacer la liste locale par la liste serveur efface une retouche faite hors
+ligne et pas encore envoyée. Juste avant d'écrire le miroir, le Repository lit les
+identifiants qui ont une **écriture en attente** dans la file, **échecs compris** :
+
+- ces lignes ne sont **ni effacées ni réécrites** dans leur saisie ;
+- elles reçoivent seulement les champs que le **serveur possède** (statut,
+  horodatages, id définitif).
+
+```dart
+Future<void> mirror(List<Bien> fromServer) async {
+  final pending = await sync.unsyncedClientIds(); // échecs compris
+  final current = {for (final b in local.getAll() ?? <Bien>[]) b.clientId: b};
+  final next = <Bien>[
+    for (final s in fromServer)
+      pending.contains(s.clientId) && current[s.clientId] != null
+          ? current[s.clientId]!.withServerFields(s) // garde la saisie locale
+          : s,
+    // Créées hors ligne, encore inconnues du serveur : on les garde.
+    ...current.values.where((b) =>
+        pending.contains(b.clientId) &&
+        !fromServer.any((s) => s.clientId == b.clientId)),
+  ];
+  await local.replaceAll(next);
+}
+```
+
+La frontière entre champs serveur et champs de saisie (`withServerFields`) se
+**teste champ par champ** : un champ oublié d'un côté est soit une saisie perdue,
+soit un statut serveur jamais reçu.
+
+### 6.4.2 Seule une lecture complète remplace la copie
+
+Une lecture **incomplète** n'efface rien : pagination arrêtée en route (borne
+atteinte, page en échec), réponse tronquée. Dans ce cas, on met à jour les lignes
+lues (`putAll`) sans supprimer celles qui n'ont pas été relues. Le remplacement
+complet (`replaceAll`) n'a lieu qu'après la **dernière page** lue avec succès.
+
+Une réponse **vide mais complète** est valide : le serveur fait autorité, et
+l'utilisateur a pu tout supprimer. Elle remplace la copie (sous réserve du §6.4.1).
+
 ## 6.5 Hydratation à la reconnexion / au login
 
 Après un `performSync()` réussi, **réconcilier l'état** en re-tirant les données
 serveur (les lectures passent par [`readOnlineFirst`](03-lecture-offline-first.md)).
+Ce re-tirage respecte les deux garde-fous du §6.4 : une op restée en échec garde
+sa ligne locale intacte.
 Un `HydrationService` orchestre le pull de tous les référentiels au login /
 retour réseau.
 
@@ -93,6 +138,8 @@ Le rejeu peut arriver **plusieurs fois** (crash, double reconnexion). Donc :
 - **Doublon** : recréer offline pendant un replay (oublier `isReplay`).
 - **Op fantôme** : enfiler une op qui échouera côté serveur (validation offline
   absente) → elle « disparaît » au refresh. Valider offline comme le backend.
+- **Relecture qui écrase** : un refresh qui remplace la liste efface une saisie
+  encore en file (§6.4.1), ou les lignes des pages non lues (§6.4.2).
 - **createdAt à minuit** : un item créé offline avec `createdAt` = minuit passe
   sous les items serveur du même jour dans un tri par `createdAt`. Utiliser un
   timestamp complet en UTC à la création offline.

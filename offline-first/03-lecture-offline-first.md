@@ -43,7 +43,7 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
   required ConnectivityService connectivity,
   required FutureOr<T?> Function() readLocal,  // null = jamais lu ; ex. local.getAll()
   required Future<T> Function() fetchRemote,    // ex. remote.getAll()
-  Future<void> Function(T remote)? cache,       // ex. local.save(data)
+  Future<void> Function(T remote)? cache,       // ex. local.save(data) ; cf. 06 §6.4
   T Function(T value)? postProcess,             // ex. tri, appliqué local ET distant
 }) async {
   T finalize(T v) => postProcess != null ? postProcess(v) : v;

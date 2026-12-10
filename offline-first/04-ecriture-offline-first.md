@@ -44,7 +44,7 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
   try {
     if (await connectivity.checkConnection()) {
       try {
-        final created = await remote.createX(input); // lève HttpException sur non-2xx
+        final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
         await local.save(created);
         return Right(created);
       } catch (e) {

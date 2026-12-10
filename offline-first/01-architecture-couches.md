@@ -8,7 +8,7 @@ UI (screens / widgets)
 State (Cubit / Bloc / GetX / Riverpod / ChangeNotifier)   ← adaptateur
       │   consomme  Either<Failure, T>
 Repository                        ← orchestre online/offline (le "chef d'atelier")
-      ├─► XxxApiProvider    (remote : HTTP via ApiHttp, lève HttpException)
+      ├─► XxxApiProvider    (remote : HTTP via ApiHttp, lève ApiHttpException)
       └─► XxxLocalProvider  (local  : Box<X> Hive, ops granulaires)
 ```
 
@@ -31,7 +31,7 @@ lib/data/
   providers, applique les effets (cache, file de sync). Renvoie
   **`Either<Failure, T>`**. Ne touche **jamais** la box directement.
 - **ApiProvider (remote)** : un endpoint = une méthode. Renvoie un **modèle**,
-  **lève** `HttpException` sur non-2xx (voir [02](02-reseau-et-erreurs.md)).
+  **lève** `ApiHttpException` sur non-2xx (voir [02](02-reseau-et-erreurs.md)).
   Ne connaît pas le cache.
 - **LocalProvider (local)** : parle à **une `Box<X>` Hive typée**. Lecture/écriture
   granulaires (`getAll`, `save`, `put`, `delete`). Renvoie des **modèles**, ne

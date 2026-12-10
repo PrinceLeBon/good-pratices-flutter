@@ -4,7 +4,7 @@
 
 - `Either` (dartz) : `Left` = **`Failure` typé** (cf. [02](02-reseau-et-erreurs.md)),
   `Right` = succès.
-- Le **provider lève** (`HttpException`) ; le **Repository transforme** en
+- Le **provider lève** (`ApiHttpException`) ; le **Repository transforme** en
   `Either<Failure, T>` (via `toFailure`).
 - En test, comparer le **contenu** (`getOrElse`), pas l'objet `Right`.
 
@@ -28,7 +28,7 @@ retirer l'ancienne signature.
 
 ## 5.2 Commentaires : minimal, « pourquoi » seulement
 
-- **Garder** : le *pourquoi* non évident (repli 5xx, `on HttpException { rethrow }`,
+- **Garder** : le *pourquoi* non évident (repli 5xx, `on ApiHttpException { rethrow }`,
   déplier un `Either`).
 - **Supprimer** : la narration qui redit la signature (« Récupérer tous les X »
   au-dessus de `getX`).
@@ -37,11 +37,11 @@ retirer l'ancienne signature.
 ## 5.3 DRY / source unique
 
 La politique vit à **un seul endroit** : `readOnlineFirst`, `isNetworkError`,
-`HttpException`, `Failure`. Aucune copie locale. Vérifs :
+`ApiHttpException`, `Failure`. Aucune copie locale. Vérifs :
 
 ```
 grep -r "_isNetworkError"            → 1 seul endroit
-grep -r "class HttpException"        → 1 seul endroit
+grep -r "class ApiHttpException"        → 1 seul endroit
 grep -r "contains('SocketException')" → aucun (utiliser isNetworkError)
 ```
 
@@ -52,7 +52,7 @@ Cette démarche vaut pour toute mise en conformité, y compris le passage de
 
 1. **Expand** — créer les helpers partagés + tests, migrer 1-2 cas pilotes.
 2. **Migrate** — migrer les lectures visibles (listes + pull-to-refresh), par lots.
-3. **Contract** — dédupliquer, harmoniser les providers (lever `HttpException`).
+3. **Contract** — dédupliquer, harmoniser les providers (lever `ApiHttpException`).
 
 Chaque étape = un commit isolé, `analyze` + tests verts.
 

@@ -23,22 +23,22 @@ class ApiHttp {
 }
 ```
 
-## 2.2 Exception HTTP typée — `HttpException` (côté provider)
+## 2.2 Exception HTTP typée — `ApiHttpException` (côté provider)
 
 Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**.
 
 ```dart
-class HttpException implements Exception {
+class ApiHttpException implements Exception {
   final int statusCode;
   final String message;
   final String? body;
-  HttpException({required this.statusCode, required this.message, this.body});
+  ApiHttpException({required this.statusCode, required this.message, this.body});
 
   bool get isServerError => statusCode >= 500 && statusCode < 600;
   bool get isClientError => statusCode >= 400 && statusCode < 500;
 
   @override
-  String toString() => 'HttpException: $message (Status Code: $statusCode)';
+  String toString() => 'ApiHttpException: $message (Status Code: $statusCode)';
 }
 ```
 
@@ -51,19 +51,24 @@ Future<List<Aliment>> getAliments(String fermeId, String token) async {
   if (res.statusCode >= 200 && res.statusCode < 300) {
     return (json.decode(res.body) as List).map((e) => Aliment.fromMap(e)).toList();
   }
-  throw HttpException(
+  throw ApiHttpException(
       statusCode: res.statusCode, message: 'Failed to load aliments', body: res.body);
 }
 ```
 
-**Piège du `catch` qui écrase le type** : rattraper d'abord `HttpException`.
+**Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
 
 ```dart
-try { ... } on HttpException { rethrow; } catch (e) { throw Exception('Réseau: $e'); }
+try { ... } on ApiHttpException { rethrow; } catch (e) { throw Exception('Réseau: $e'); }
 ```
 
 **Interdits** : `throw Exception('Failed: ${res.body}')` (perd le code) ; classe
-`HttpException` dupliquée.
+`ApiHttpException` dupliquée.
+
+**Pourquoi `ApiHttpException` et pas `HttpException`.** `dart:io` exporte déjà une
+`HttpException`. Avec le même nom, un `is HttpException` peut viser la mauvaise
+classe sans erreur de compilation. Vécu (TinWin) : un filtre de rapport d'erreur
+testait le type de `dart:io` et triait mal les 5xx de l'app.
 
 ## 2.3 Détection réseau — `isNetworkError`
 
@@ -109,7 +114,7 @@ réseau d'une session expirée.
 ```dart
 Failure toFailure(Object e) {
   if (isNetworkError(e)) return const NetworkFailure();
-  if (e is HttpException) {
+  if (e is ApiHttpException) {
     if (e.isServerError) return ServerFailure(e.message, code: e.statusCode);
     if (e.statusCode == 401 || e.statusCode == 403) return AuthFailure(e.message);
     if (e.isClientError) return ClientFailure(e.message, code: e.statusCode);

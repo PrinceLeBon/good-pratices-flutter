@@ -35,7 +35,7 @@ import 'dart:async';
 import 'package:dartz/dartz.dart';
 
 bool _serveLocalOnFailure(Object e) =>
-    isNetworkError(e) || (e is HttpException && e.isServerError);
+    isNetworkError(e) || (e is ApiHttpException && e.isServerError);
 
 /// online-first ; réseau/5xx → cache local, ou l'échec s'il n'y en a pas ;
 /// 4xx → Left(Failure).
@@ -114,7 +114,7 @@ test('online + 5xx → cache local', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
     readLocal: () => [5],
-    fetchRemote: () async => throw HttpException(statusCode: 503, message: 'down'),
+    fetchRemote: () async => throw ApiHttpException(statusCode: 503, message: 'down'),
   );
   expect(r.getOrElse(() => []), [5]);
 });
@@ -123,7 +123,7 @@ test('online + 401 → Left(AuthFailure)', () async {
   final r = await readOnlineFirst<List<int>>(
     connectivity: _FakeConnectivity(true),
     readLocal: () => [9],
-    fetchRemote: () async => throw HttpException(statusCode: 401, message: 'x'),
+    fetchRemote: () async => throw ApiHttpException(statusCode: 401, message: 'x'),
   );
   expect(r.isLeft(), isTrue);
   r.fold((f) => expect(f, isA<AuthFailure>()), (_) {});

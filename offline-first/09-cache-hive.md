@@ -45,7 +45,7 @@ class TaskLocalProvider {
     ];
   }
 
-  /// Une entrée illisible vaut absence (§9.6).
+  /// Une entrée illisible vaut absence (§9.5).
   Task? _readOrNull(Object key) {
     try {
       return _box.get(key);
@@ -111,7 +111,7 @@ Future<void> addTask(Task t) async {
 tâches, produits, messages…). « Liste complète » uniquement pour de **petites
 listes stables** (favoris, 5-10 catégories perso).
 
-## 9.6 Une entrée locale illisible vaut absence
+## 9.5 Une entrée locale illisible vaut absence
 
 La lecture du cache est **stricte et ne lève jamais**. Une entrée corrompue, une
 valeur d'enum inconnue (écrite par une version plus récente de l'app), une clé qui
@@ -136,7 +136,36 @@ d'illisible ne la franchit.
 construite à partir de données (identifiant, adresse) se vérifie ou se condense
 (empreinte) avant l'écriture.
 
-## 9.5 Intégration Repository
+## 9.6 Ouvrir une boîte : reconstituable ou à garder
+
+Une boîte ne s'ouvre pas de la même façon selon ce que coûte sa perte.
+
+| Boîte | Exemples | Ouverture illisible |
+|---|---|---|
+| **Reconstituable** | cache d'une liste serveur | vider et rouvrir, puis rapport d'erreur |
+| **À garder** | file de sync, brouillons, marque d'installation, données du compte | **jamais vidée** : l'échec remonte |
+
+```dart
+Future<Box<T>> openRebuildable<T>(String name) async {
+  try {
+    return await Hive.openBox<T>(name);
+  } catch (e, st) {
+    reportError(e, st);
+    await Hive.deleteBoxFromDisk(name); // le serveur la reremplira
+    return Hive.openBox<T>(name);
+  }
+}
+
+// À garder : l'échec remonte, on ne détruit pas ce qui ne se retrouve pas.
+Future<Box<T>> openPrecious<T>(String name) => Hive.openBox<T>(name);
+```
+
+Vider la file de sync pour « réparer » un démarrage efface des écritures que
+l'utilisateur croit envoyées. Si le **disque** est inutilisable, l'app démarre sur
+une boîte en mémoire (`Hive.openBox(name, bytes: Uint8List(0))`), le signale et le
+rapporte : le démarrage ne plante jamais, et rien n'est détruit.
+
+## 9.11 Intégration Repository
 
 Le `LocalProvider` fournit `getAll` / `save` / `put` / `delete` au Repository,
 qui les branche sur [`readOnlineFirst`](03-lecture-offline-first.md) :

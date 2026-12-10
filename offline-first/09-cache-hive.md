@@ -94,11 +94,18 @@ Simple, mais **relit et réécrit toute la liste** à chaque modif.
 ```dart
 Future<void> addTask(Task t) async {
   final box = Hive.box(_boxName);
-  final list = (box.get(_key, defaultValue: <Task>[]) as List).cast<Task>();
+  // Copie : on ne modifie jamais la liste lue dans la boîte.
+  final list = [...(box.get(_key, defaultValue: <Task>[]) as List).cast<Task>()];
   list.add(t);
   await box.put(_key, list);
 }
 ```
+
+**Ne jamais modifier une liste lue dans une boîte.** Copier avant de trier ou
+d'ajouter (`[...lue]`, `List.of(lue)`). La liste rendue peut être celle que la
+boîte garde en mémoire, ou une liste non modifiable. Vécu (TinWin) : le tri d'une
+liste non modifiable a levé, l'erreur était avalée, la lecture rendait `[]`, et
+l'écriture suivante a effacé les autres lignes.
 
 | Critère | Ops granulaires (9.2) | Liste complète (9.4) |
 |---|---|---|

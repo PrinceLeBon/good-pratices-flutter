@@ -220,6 +220,51 @@ reprend les noms de l'API, relu par le même décodage tolérant que la réponse
 n'exige aucune migration quand un champ s'ajoute : l'ancienne entrée se relit, le
 champ manquant prend sa valeur par défaut.
 
+## 9.9 Fin de session : un seul point d'effacement
+
+**Un seul service** efface les données du compte, et annonce ensuite un événement
+(`dataErased`). Chaque nouvelle boîte du compte s'y inscrit à sa création.
+
+```dart
+class AccountDataEraser {
+  final _erased = StreamController<void>.broadcast();
+  final List<Future<void> Function()> _wipers = [];
+
+  Stream<void> get dataErased => _erased.stream;
+  void register(Future<void> Function() wipe) => _wipers.add(wipe);
+
+  Future<void> eraseAll() async {
+    for (final wipe in _wipers) {
+      await cacheQuietly(wipe); // un échec n'arrête pas les autres
+    }
+    _erased.add(null);
+  }
+}
+```
+
+- **Toutes** les fins de session y passent : déconnexion, déconnexion avec
+  sauvegarde, renouvellement du jeton refusé, changement de compte ou de locataire.
+  Un chemin qui efface « à la main » finit par en oublier une boîte.
+- L'**état en mémoire** (cubits, providers, contrôleurs) se remet à zéro sur
+  **cet événement**, pas sur l'état d'authentification : celui-ci n'est pas émis
+  sur tous les chemins, et l'écran suivant afficherait l'ancien compte.
+- L'effacement couvre aussi les **fichiers téléchargés** et les copies tenues par
+  les greffons (images en cache, documents).
+
+## 9.10 Classer chaque clé locale
+
+À la création d'une clé ou d'une boîte, décider sa classe. Elle dit ce que la
+sauvegarde emporte et ce que la fin de session efface.
+
+| Classe | Exemples | Sauvegardée | Effacée en fin de session |
+|---|---|---|---|
+| **Donnée du compte** | cache serveur, brouillons, file de sync | oui | oui |
+| **État d'affichage du compte** | filtre choisi, dernier onglet, position de lecture | non | oui |
+| **Réglage global** | langue, thème, marque d'installation | non | non |
+
+Une clé sans classe est un bug en attente : soit elle survit à la déconnexion et
+montre l'ancien compte, soit elle est effacée alors qu'elle valait pour tous.
+
 ## 9.11 Intégration Repository
 
 Le `LocalProvider` fournit `getAll` / `save` / `put` / `delete` au Repository,

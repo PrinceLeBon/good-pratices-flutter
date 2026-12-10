@@ -70,6 +70,7 @@ Future<Either<Failure, Load<T>>> readOnlineFirst<T>({
   required Future<T> Function() fetchRemote,    // ex. remote.getAll()
   Future<void> Function(T remote)? cache,       // ex. local.save(data) ; cf. 06 §6.4
   T Function(T value)? postProcess,             // ex. tri, appliqué local ET distant
+  bool Function()? stillSameSession,            // §3.6 : faux → ne pas écrire en cache
 }) async {
   T finalize(T v) => postProcess != null ? postProcess(v) : v;
 
@@ -85,7 +86,9 @@ Future<Either<Failure, Load<T>>> readOnlineFirst<T>({
       try {
         final remote = await fetchRemote();
         final receivedAt = DateTime.now().toUtc();
-        if (cache != null) await cacheQuietly(() => cache(remote));
+        if (cache != null && (stillSameSession?.call() ?? true)) {
+          await cacheQuietly(() => cache(remote));
+        }
         return Right(Load(finalize(remote), receivedAt: receivedAt));
       } catch (e, st) {
         if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
@@ -238,3 +241,24 @@ Future<Either<Failure, Certificate>> verify(String id) async {
 Vécu (AYIFA) : servir un verdict en cache aurait affiché « certificat authentique »
 pour un titre révoqué depuis, précisément le cas que la révocation doit couvrir.
 L'écran dit qu'il ne peut pas vérifier hors ligne.
+
+## 3.6 La session qui a envoyé la requête est celle qui écrit la réponse
+
+Une réponse peut arriver **après** une déconnexion ou un changement de compte. La
+purge du cache à la fin de session ([09](09-cache-hive.md) §9.9) ne suffit pas :
+la réponse arrivée ensuite le remplirait avec les données de l'ancien compte.
+
+- **Avant l'appel**, le Repository relève la session : adresse du serveur **et**
+  jeton. Une déconnexion sur le même serveur ne change que le jeton.
+- Si la session a changé **avant** l'appel : ne rien demander.
+- Si elle a changé **pendant** : rendre la réponse à l'appelant, mais **ne pas
+  l'écrire en cache** (`stillSameSession`).
+- Dans une chaîne d'appels, comparer après **chaque** `await`.
+
+```dart
+final ticket = session.ticket(); // (adresse, jeton)
+return readOnlineFirst(
+  // ...
+  stillSameSession: () => session.isCurrent(ticket),
+);
+```

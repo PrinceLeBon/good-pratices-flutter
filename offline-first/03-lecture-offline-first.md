@@ -3,6 +3,9 @@
 Toute lecture passe par **un seul helper** qui orchestre `remote` + `local`.
 Objectif : **une liste ne se vide jamais** à cause d'un timeout.
 
+C'est la politique **par défaut**. Une donnée critique de fraîcheur en est exclue
+(§3.5).
+
 ## 3.1 Politique (table de décision)
 
 | Situation | Retour |
@@ -147,3 +150,32 @@ test('hors ligne + cache vide mais déjà lu → Right([])', () async {
 
 > Comparer le **contenu** (`getOrElse`) et non l'objet `Right` (égalité de listes
 > par identité).
+
+## 3.5 Lecture critique de fraîcheur : jamais de cache
+
+Le repli sur cache protège d'un écran vide ; il ne doit pas servir une information
+devenue fausse. **Une donnée dont la péremption est le sujet ne se met pas en
+cache** : certificat, solde, droit d'accès, statut de validation.
+
+Pour reconnaître le cas : *la donnée peut-elle être révoquée, expirée ou retirée
+entre deux consultations, et l'afficher périmée peut-il nuire ?* Si oui :
+
+| Situation | Retour |
+|---|---|
+| En ligne + succès | données **serveur**, **sans** `local.save` |
+| Hors ligne, réseau KO ou 5xx | **`Left(Failure)`**, jamais de cache |
+
+```dart
+Future<Either<Failure, Certificate>> verify(String id) async {
+  if (!await connectivity.checkConnection()) return const Left(NetworkFailure());
+  try {
+    return Right(await remote.verify(id));
+  } catch (e) {
+    return Left(toFailure(e));
+  }
+}
+```
+
+Vécu (AYIFA) : servir un verdict en cache aurait affiché « certificat authentique »
+pour un titre révoqué depuis, précisément le cas que la révocation doit couvrir.
+L'écran dit qu'il ne peut pas vérifier hors ligne.

@@ -35,8 +35,13 @@ Repository                                          ← orchestre online/offline
 3. **Une seule `isNetworkError`**. Jamais de copie ni de `.contains('SocketException')`.
 4. **Données = 2 providers** : `ApiProvider` (remote) + `LocalProvider` (local).
    Le Repository orchestre ; il ne touche jamais la box directement.
-5. **Lecture = `readOnlineFirst`** : réseau/5xx → cache ; 4xx → `Failure`.
-6. **Écriture offline-first** : réseau → effet local + file de sync ; 4xx/5xx → `Failure`.
+5. **Lecture = `readOnlineFirst`** : réseau/5xx → cache, ou l'échec s'il n'y a pas de
+   copie ; 4xx → `Failure`. Exception : une donnée **critique de fraîcheur** (qui peut
+   être révoquée, expirée ou retirée) ne se sert jamais du cache ([03](03-lecture-offline-first.md) §3.5).
+6. **Écriture offline-first par défaut** : réseau → effet local + file de sync ;
+   4xx/5xx → `Failure`. Exception : une écriture que le serveur peut annuler ou
+   contester, qui engage de l'argent, ou qui dépend d'un état qu'il recalcule, est
+   **en ligne seulement** : ni file ni effet optimiste ([04](04-ecriture-offline-first.md) §4.0).
 7. **Contrat Repository = `Either<Failure, T>`**, agnostique du state management.
    `Failure` est une `sealed class` : le compilateur vérifie que chaque cas est traité.
    Forme équivalente acceptée : un `Result<T>` scellé (`Ok` / `Err`), voir [05](05-conventions.md).
@@ -49,6 +54,8 @@ Repository                                          ← orchestre online/offline
 - [ ] `XxxApiProvider` : appels via `ApiHttp`, lève `HttpException` sur non-2xx.
 - [ ] `XxxLocalProvider` : `Box<X>` typée, ops granulaires (`put`/`putAll`/`get`/`delete`).
 - [ ] Repository (lecture) : `readOnlineFirst`, renvoie `Either<Failure, T>`.
-- [ ] Repository (écriture) : online-first + file de sync sur erreur réseau.
+- [ ] Repository (écriture) : politique choisie par écriture (§4.0) ; offline-first
+      = online-first + file de sync sur erreur réseau.
+- [ ] Lectures critiques de fraîcheur repérées et servies sans cache (§3.5).
 - [ ] State layer : `fold` du `Either<Failure, T>` → états (aucun string-matching).
 - [ ] Un test du helper couvre la politique de lecture.

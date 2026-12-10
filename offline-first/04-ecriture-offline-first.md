@@ -45,7 +45,7 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
     if (await connectivity.checkConnection()) {
       try {
         final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
-        await local.save(created);
+        await cacheQuietly(() => local.save(created)); // cf. 03 §3.2
         return Right(created);
       } catch (e, st) {
         if (isNetworkError(e)) {
@@ -80,5 +80,9 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
   « disparaîtra » au refresh.
 - **Effets idempotents / valeurs absolues** (`stock = X` plutôt que `+= n`) → le
   rejeu multiple donne le même résultat.
+- **Le succès serveur prime sur le cache** : une fois l'écriture faite côté
+  serveur, un échec de `local.save` est journalisé (`cacheQuietly`) et le
+  Repository rend `Right`. Sinon l'app annonce un échec, l'utilisateur recommence,
+  et le serveur reçoit un **doublon**.
 - **Parité** : l'effet local optimiste produit le **même état** que le retour
   serveur.

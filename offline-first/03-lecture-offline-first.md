@@ -37,6 +37,15 @@ import 'package:dartz/dartz.dart';
 bool _serveLocalOnFailure(Object e) =>
     isNetworkError(e) || (e is ApiHttpException && e.isServerError);
 
+/// Le succès serveur prime : un échec d'écriture du cache est journalisé, pas rendu.
+Future<void> cacheQuietly(Future<void> Function() write) async {
+  try {
+    await write();
+  } catch (e, st) {
+    reportError(e, st); // rapport d'erreur, sans toucher au résultat
+  }
+}
+
 /// online-first ; réseau/5xx → cache local, ou l'échec s'il n'y en a pas ;
 /// 4xx → Left(Failure).
 Future<Either<Failure, T>> readOnlineFirst<T>({
@@ -57,7 +66,7 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
     if (await connectivity.checkConnection()) {
       try {
         final remote = await fetchRemote();
-        if (cache != null) await cache(remote);
+        if (cache != null) await cacheQuietly(() => cache(remote));
         return Right(finalize(remote));
       } catch (e, st) {
         if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
@@ -70,6 +79,11 @@ Future<Either<Failure, T>> readOnlineFirst<T>({
   }
 }
 ```
+
+**L'écriture du cache a son propre `try`.** Dans le même `try` que l'appel, un
+échec de Hive tomberait dans le `catch`, ne serait pas une erreur réseau, et une
+lecture **réussie** deviendrait un `Left`. L'écran afficherait une erreur alors que
+le serveur a répondu.
 
 ## 3.3 Usage dans un Repository (remote + local)
 

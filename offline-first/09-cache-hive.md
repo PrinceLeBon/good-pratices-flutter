@@ -172,6 +172,26 @@ l'utilisateur croit envoyées. Si le **disque** est inutilisable, l'app démarre
 une boîte en mémoire (`Hive.openBox(name, bytes: Uint8List(0))`), le signale et le
 rapporte : le démarrage ne plante jamais, et rien n'est détruit.
 
+## 9.7 Un instantané cohérent = une entrée, une écriture
+
+Ce qui doit rester **cohérent ensemble** s'écrit en **une seule entrée**, par un
+seul `put` : plusieurs listes d'un même écran, des données et leur curseur de
+pagination, des opérations et leur marque de progression.
+
+```dart
+// Non : deux écritures, un effacement de session peut passer entre les deux.
+await _box.put('home.lists', lists);
+await _box.put('home.cursor', cursor);
+
+// Oui : une entrée. Aucun await entre la construction de l'instantané et le put.
+await _box.put('home', HomeSnapshot(lists: lists, cursor: cursor));
+```
+
+Entre deux écritures séparées, une fin de session (§9.9) ou un arrêt de l'app peut
+laisser un **morceau** : des listes sans curseur, ou un curseur qui pointe sur des
+données effacées. Vécu (TinWin) : des opérations écrites puis leur curseur à part,
+d'où des doublons au démarrage suivant.
+
 ## 9.11 Intégration Repository
 
 Le `LocalProvider` fournit `getAll` / `save` / `put` / `delete` au Repository,

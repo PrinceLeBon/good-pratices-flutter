@@ -192,6 +192,32 @@ laisser un **morceau** : des listes sans curseur, ou un curseur qui pointe sur d
 données effacées. Vécu (TinWin) : des opérations écrites puis leur curseur à part,
 d'où des doublons au démarrage suivant.
 
+## 9.8 Ce que le cache garde se choisit champ par champ
+
+Le cache ne garde pas « la réponse » : il garde une **liste blanche** de champs,
+déclarée dans le modèle local. Une API trop bavarde renvoie parfois ce qui n'a rien
+à faire sur le disque du téléphone : coordonnées bancaires, secrets, données d'un
+autre utilisateur.
+
+- Les champs **sensibles** restent **en mémoire seulement** : ni dans la boîte, ni
+  dans les `props`, ni dans le `toString` (qui finissent dans les journaux).
+- Un **test** prouve que rien d'autre n'est écrit :
+
+```dart
+test('le cache ne garde que les champs prévus', () {
+  final stored = Account.fromApi(apiJsonComplet).toCacheMap();
+  expect(stored.keys, unorderedEquals(['id', 'name', 'status', 'updatedAt']));
+});
+```
+
+Chiffrer une boîte ne dispense pas de cette règle : la meilleure protection d'une
+donnée sensible est de **ne pas la garder**.
+
+**Astuce de format.** Un cache écrit avec les **clés de l'API** (`toCacheMap` qui
+reprend les noms de l'API, relu par le même décodage tolérant que la réponse)
+n'exige aucune migration quand un champ s'ajoute : l'ancienne entrée se relit, le
+champ manquant prend sa valeur par défaut.
+
 ## 9.11 Intégration Repository
 
 Le `LocalProvider` fournit `getAll` / `save` / `put` / `delete` au Repository,

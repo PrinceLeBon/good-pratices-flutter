@@ -4,7 +4,31 @@ Une écriture doit marcher **online ET offline**, avec le **même résultat visi
 et se synchroniser sans doublon ni perte. Le Repository orchestre `remote` +
 `local` + la file de sync.
 
-## 4.1 Politique
+## 4.0 Choisir la politique de chaque écriture
+
+L'offline-first est la politique **par défaut**, pas une loi. Avant chaque écriture,
+trois questions :
+
+1. Le serveur peut-il **annuler ou contester** l'effet (refus, validation, modération) ?
+2. L'écriture **engage-t-elle de l'argent** (paiement, demande de paiement, annulation) ?
+3. L'effet dépend-il d'un **état que le serveur recalcule** (solde, statut, compteur) ?
+
+Une seule réponse « oui » : l'écriture est **en ligne seulement**.
+
+| Situation | Comportement | Retour |
+|---|---|---|
+| En ligne + succès | `remote.xxx` → `local.save` | `Right(x)` |
+| Hors ligne ou erreur réseau | **rien** : ni effet optimiste, ni file | `Left(NetworkFailure)` |
+| En ligne, 4xx/5xx | rien | `Left(Failure)` |
+
+L'écran le dit (« connexion nécessaire pour … ») au lieu d'afficher un effet que le
+serveur pourrait démentir. Exemples validés : demande de paiement et son annulation,
+modification du profil, ajout d'un dépôt, marquage « lu ».
+
+C'est le pendant, côté écriture, de la lecture critique de fraîcheur
+([03](03-lecture-offline-first.md) §3.5).
+
+## 4.1 Politique (écriture offline-first)
 
 | Situation | Comportement | Retour |
 |---|---|---|
@@ -20,21 +44,21 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
   try {
     if (await connectivity.checkConnection()) {
       try {
-        final created = await remote.createX(input); // lève HttpException sur non-2xx
-        await local.save(created);
+        final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
+        await cacheQuietly(() => local.save(created)); // cf. 03 §3.2
         return Right(created);
-      } catch (e) {
+      } catch (e, st) {
         if (isNetworkError(e)) {
           if (isReplay) return Left(const NetworkFailure()); // replay : laisser pending
           return _createXOffline(input);
         }
-        return Left(toFailure(e)); // 4xx/5xx : erreur métier, pas de fallback
+        return Left(toFailure(e, st)); // 4xx/5xx : erreur métier, pas de fallback
       }
     }
     if (isReplay) return Left(const NetworkFailure());
     return _createXOffline(input);
-  } catch (e) {
-    return Left(toFailure(e));
+  } catch (e, st) {
+    return Left(toFailure(e, st));
   }
 }
 
@@ -56,5 +80,9 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
   « disparaîtra » au refresh.
 - **Effets idempotents / valeurs absolues** (`stock = X` plutôt que `+= n`) → le
   rejeu multiple donne le même résultat.
+- **Le succès serveur prime sur le cache** : une fois l'écriture faite côté
+  serveur, un échec de `local.save` est journalisé (`cacheQuietly`) et le
+  Repository rend `Right`. Sinon l'app annonce un échec, l'utilisateur recommence,
+  et le serveur reçoit un **doublon**.
 - **Parité** : l'effet local optimiste produit le **même état** que le retour
   serveur.

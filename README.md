@@ -11,7 +11,7 @@ le pourquoi et donnent les vérifications.
 Couches **données** (providers remote/local) et **Repository** d'une app
 offline-first, indépendantes du state management.
 
-`ApiHttp` · `HttpException` · `Either<Failure, T>` · `readOnlineFirst` ·
+`ApiHttp` · `ApiHttpException` · `Either<Failure, T>` · `readOnlineFirst` ·
 file de synchronisation · cache Hive
 
 ### [Publication App Store — iOS](publication-app-store/README.md)

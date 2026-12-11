@@ -23,22 +23,33 @@ class ApiHttp {
 }
 ```
 
-## 2.2 Exception HTTP typée — `HttpException` (côté provider)
+## 2.2 Exception HTTP typée : `ApiHttpException` (côté provider)
 
-Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**.
+Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**, le
+**code métier** de l'enveloppe s'il existe, et les **noms** des champs refusés.
 
 ```dart
-class HttpException implements Exception {
+class ApiHttpException implements Exception {
   final int statusCode;
-  final String message;
-  final String? body;
-  HttpException({required this.statusCode, required this.message, this.body});
+  final String message;      // écrit par l'app, jamais le corps de la réponse
+  final String? errorCode;   // code métier de l'enveloppe (ex. 'QUOTA_REACHED')
+  final List<String> fields; // noms des champs refusés, jamais leurs valeurs
+  final bool withCurrentToken; // l'appel portait le jeton de la session courante
+  final bool unusable;         // réponse inexploitable (§2.2.1)
+  ApiHttpException({
+    required this.statusCode,
+    required this.message,
+    this.errorCode,
+    this.fields = const [],
+    this.withCurrentToken = false,
+    this.unusable = false,
+  });
 
-  bool get isServerError => statusCode >= 500 && statusCode < 600;
+  bool get isServerError => unusable || (statusCode >= 500 && statusCode < 600);
   bool get isClientError => statusCode >= 400 && statusCode < 500;
 
   @override
-  String toString() => 'HttpException: $message (Status Code: $statusCode)';
+  String toString() => 'ApiHttpException: $message (Status Code: $statusCode)';
 }
 ```
 
@@ -48,22 +59,88 @@ Provider (lecture) :
 Future<List<Aliment>> getAliments(String fermeId, String token) async {
   final res = await ApiHttp.get(Uri.parse('$_baseUrl/$fermeId'),
       headers: {'Authorization': 'Bearer $token'});
-  if (res.statusCode >= 200 && res.statusCode < 300) {
-    return (json.decode(res.body) as List).map((e) => Aliment.fromMap(e)).toList();
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throwFor(res, 'Failed to load aliments',
+        withCurrentToken: token == session.currentToken); // §2.2.1
   }
-  throw HttpException(
-      statusCode: res.statusCode, message: 'Failed to load aliments', body: res.body);
+  try {
+    return (json.decode(res.body) as List)
+        .map((e) => Aliment.fromMap(e as Map<String, dynamic>))
+        .toList();
+  } on Object {
+    // Forme inattendue : panne serveur, pas un bug de l'app (§2.2.1).
+    throw ApiHttpException(
+        statusCode: res.statusCode, message: 'Réponse illisible', unusable: true);
+  }
 }
 ```
 
-**Piège du `catch` qui écrase le type** : rattraper d'abord `HttpException`.
+**Jamais le corps de la réponse.** L'exception finit dans les journaux et le
+rapport d'erreur. Or un corps peut porter un jeton, et une réponse de validation
+peut renvoyer la saisie : vécu (Teddy), un mot de passe en clair. Même règle pour
+le message d'une `FormatException`, qui cite le texte qu'elle n'a pas su lire. On
+garde le **statut**, le **code métier** et les **noms** des champs : c'est ce qui
+sert au diagnostic (« le champ `phone` est refusé »), sans aucune valeur saisie.
+
+**`withCurrentToken`** vaut vrai si la requête portait un jeton **et** que ce jeton
+est encore celui de la session quand la réponse arrive. Le client qui ajoute
+l'en-tête `Authorization` le calcule (`sent != null && sent == session.currentToken`).
+Il ne garde jamais le jeton lui-même dans l'exception.
+
+### 2.2.1 Réponse inexploitable : une panne passagère
+
+Une réponse que l'app ne sait pas lire est une **panne côté serveur**, quel que
+soit son statut : page HTML, portail captif d'un wifi public, corps non JSON, JSON
+d'une autre forme que prévu, 2xx au corps illisible. Elle lève une
+`ApiHttpException` avec `unusable: true`, que `isServerError` range avec les 5xx :
+la lecture sert le cache, et le filtre du rapport d'erreur l'écarte.
+
+Sans cette règle, un portail captif qui répond 403 en HTML passe pour un refus de
+droit, voire une session expirée.
+
+Seul un **401 avec le jeton courant** passe avant : c'est une vraie fin de session,
+même si le corps est illisible. D'où un point unique qui construit l'exception :
 
 ```dart
-try { ... } on HttpException { rethrow; } catch (e) { throw Exception('Réseau: $e'); }
+Never throwFor(http.Response res, String message, {required bool withCurrentToken}) {
+  if (res.statusCode == 401 && withCurrentToken) {
+    throw ApiHttpException(statusCode: 401, message: message, withCurrentToken: true);
+  }
+  final body = tryDecodeJson(res.body); // null si ce n'est pas du JSON
+  if (body is! Map<String, dynamic>) {
+    throw ApiHttpException(statusCode: res.statusCode, message: message, unusable: true);
+  }
+  throw ApiHttpException(
+    statusCode: res.statusCode,
+    message: message,
+    errorCode: body['code'] as String?,
+    fields: readFieldNames(body),
+  );
+}
+```
+
+Côté succès, le décodage d'un 2xx est protégé de la même façon : une erreur de
+lecture (`FormatException`, ou `TypeError` d'un cast sur une forme inattendue)
+devient `ApiHttpException(unusable: true)` **dans le provider**, avant d'atteindre
+`toFailure` (§2.4).
+
+Pour un fichier, la nature se juge aux **octets**, pas à l'en-tête `content-type` :
+un PDF commence par `%PDF`. Une page HTML servie en `application/pdf` est une
+réponse inexploitable.
+
+**Piège du `catch` qui écrase le type** : rattraper d'abord `ApiHttpException`.
+
+```dart
+try { ... } on ApiHttpException { rethrow; } on Exception catch (e) { throw Exception('Réseau: $e'); }
 ```
 
 **Interdits** : `throw Exception('Failed: ${res.body}')` (perd le code) ; classe
-`HttpException` dupliquée.
+`ApiHttpException` dupliquée.
+
+**Pourquoi `ApiHttpException` et pas `HttpException`.** `dart:io` exporte déjà une
+`HttpException`. Avec le même nom, un `is HttpException` peut viser la mauvaise
+classe sans erreur de compilation. Vécu (TinWin) : un filtre de rapport d'erreur
+testait le type de `dart:io` et triait mal les 5xx de l'app.
 
 ## 2.3 Détection réseau — `isNetworkError`
 
@@ -92,25 +169,61 @@ sealed class Failure {
 }
 class NetworkFailure extends Failure { const NetworkFailure([super.m = 'Pas de connexion']); }
 class ServerFailure  extends Failure { final int? code; const ServerFailure(super.m, {this.code}); } // 5xx
-class AuthFailure    extends Failure { const AuthFailure([super.m = 'Session expirée']); }           // 401/403
+class AuthFailure      extends Failure { const AuthFailure([super.m = 'Session expirée']); }    // 401 + jeton courant
+class ForbiddenFailure extends Failure { const ForbiddenFailure([super.m = 'Accès refusé']); }  // 403
 class ClientFailure  extends Failure { final int? code; const ClientFailure(super.m, {this.code}); } // autres 4xx
 class CacheFailure   extends Failure { const CacheFailure([super.m = 'Erreur locale']); }
 class UnknownFailure extends Failure { const UnknownFailure(super.m); }
 ```
 
+**Pourquoi `sealed`.** Un `switch` sur un `Failure` scellé est vérifié par le
+compilateur : un cas oublié ne compile pas. C'est ce qui permet au state layer de
+**réagir par type** ([08](08-etat-agnostique.md)). Un `Either<String, T>` l'empêche :
+le `fold` ne reçoit qu'un texte, et plus aucun code ne peut distinguer une panne
+réseau d'une session expirée.
+
 **Mapping erreur → `Failure`** (fait dans le Repository / `readOnlineFirst`) :
 
 ```dart
-Failure toFailure(Object e) {
+Failure toFailure(Object e, [StackTrace? st]) {
+  // Défaut du code : il plante, il ne devient pas un message (voir plus bas).
+  if (e is Error) Error.throwWithStackTrace(e, st ?? StackTrace.current);
   if (isNetworkError(e)) return const NetworkFailure();
-  if (e is HttpException) {
+  if (e is ApiHttpException) {
+    if (e.statusCode == 401) {
+      return e.withCurrentToken
+          ? AuthFailure(e.message)                  // session expirée
+          : ClientFailure(e.message, code: 401);    // identifiants, ou session déjà fermée
+    }
     if (e.isServerError) return ServerFailure(e.message, code: e.statusCode);
-    if (e.statusCode == 401 || e.statusCode == 403) return AuthFailure(e.message);
+    if (e.statusCode == 403) return ForbiddenFailure(e.message);
     if (e.isClientError) return ClientFailure(e.message, code: e.statusCode);
   }
   return UnknownFailure(e.toString());
 }
 ```
+
+**Une erreur de programmation n'est pas un `Failure`.** En Dart, `Exception`
+signale une situation prévisible (réseau, serveur, saisie) ; `Error` signale un
+défaut du code (`StateError`, `TypeError`, `ArgumentError`, appel sans
+configuration, état impossible). `toFailure` relance une `Error` avec sa **pile
+d'origine** (`Error.throwWithStackTrace`) : elle plante en développement et
+remonte au rapport d'erreur, au lieu d'afficher « erreur inconnue » et de
+disparaître. D'où les `catch (e, st)` qui transmettent la pile à `toFailure`.
+
+Une forme de réponse inattendue n'est pas un défaut du code : le provider l'a
+déjà convertie en réponse inexploitable (§2.2.1) avant ce point.
+
+**401 et 403 ne disent pas la même chose.**
+
+- **403** : le serveur connaît l'utilisateur et lui refuse ce droit. La session
+  reste valide. La déconnecter lui ferait perdre sa session pour un simple refus.
+- **401 avec le jeton courant** : la session a expiré, c'est le seul cas qui mène à
+  la reconnexion.
+- **401 sans jeton** : la connexion elle-même est refusée (identifiants faux). C'est
+  une erreur de saisie, affichée sur l'écran de connexion.
+- **401 avec un jeton qui n'est plus courant** : la réponse arrive après une
+  déconnexion ou un renouvellement du jeton. Elle ne déclenche aucune déconnexion.
 
 > `Failure.message` donne toujours un texte affichable → l'affichage simple reste
 > trivial, tout en permettant au state layer de **réagir par type** (voir

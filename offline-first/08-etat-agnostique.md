@@ -11,18 +11,32 @@ n'importe **jamais** `flutter_bloc`, `get`, `riverpod`… La couche d'état est 
 
 ```dart
 // Repository — aucune dépendance à un state manager.
-Future<Either<Failure, List<Aliment>>> getAliments();
+Future<Either<Failure, Load<List<Aliment>>>> getAliments();
 ```
 
+Une lecture rend un `Load<T>` ([03](03-lecture-offline-first.md) §3.2) : la valeur,
+sa date de réception, et `staleBecause` quand elle vient du cache. L'état garde
+cette information pour afficher un bandeau (« hors ligne, données du 3 décembre »).
+
 Réaction fine possible grâce au `Failure` typé (cf. [02](02-reseau-et-erreurs.md)) :
-`AuthFailure` → reconnexion, `NetworkFailure` → bandeau hors-ligne, etc.
+`AuthFailure` → reconnexion, `ForbiddenFailure` → message « accès refusé » sans
+toucher à la session, `NetworkFailure` → bandeau hors-ligne, etc.
+
+`Failure` étant scellé, un `switch` qui liste tous les cas sans `_` est vérifié par
+le compilateur : ajouter un type de `Failure` signale chaque écran qui ne le traite
+pas. Le joker `_` reste permis quand un défaut commun est voulu. Avec un
+`Result<T>` ([05](05-conventions.md)), on `switch` sur `Ok` / `Err` au lieu du `fold`.
 
 ## 8.2 Cubit (flutter_bloc)
 
 ```dart
 sealed class AlimentState {}
 class AlimentLoading extends AlimentState {}
-class AlimentLoaded  extends AlimentState { final List<Aliment> items; AlimentLoaded(this.items); }
+class AlimentLoaded  extends AlimentState {
+  final List<Aliment> items;
+  final DateTime? staleSince; // non null : copie locale, afficher un bandeau
+  AlimentLoaded(this.items, {this.staleSince});
+}
 class AlimentNeedLogin extends AlimentState {}
 class AlimentError   extends AlimentState { final String message; AlimentError(this.message); }
 
@@ -35,10 +49,11 @@ class AlimentCubit extends Cubit<AlimentState> {
     final res = await repo.getAliments();
     res.fold(
       (f) => switch (f) {
-        AuthFailure() => emit(AlimentNeedLogin()),
+        AuthFailure() => emit(AlimentNeedLogin()), // 401 avec jeton courant seulement
         _             => emit(AlimentError(f.message)),
       },
-      (items) => emit(AlimentLoaded(items)),
+      (load) => emit(AlimentLoaded(load.value,
+          staleSince: load.isStale ? load.receivedAt : null)),
     );
   }
 }
@@ -58,7 +73,7 @@ class AlimentController extends GetxController {
     final res = await repo.getAliments();
     res.fold(
       (f) => error.value = f.message,
-      (data) { error.value = null; items.assignAll(data); },
+      (load) { error.value = null; items.assignAll(load.value); },
     );
   }
 }
@@ -67,9 +82,9 @@ class AlimentController extends GetxController {
 ## 8.4 Riverpod
 
 ```dart
-final alimentsProvider = FutureProvider<List<Aliment>>((ref) async {
+final alimentsProvider = FutureProvider<Load<List<Aliment>>>((ref) async {
   final res = await ref.read(alimentRepoProvider).getAliments();
-  return res.fold((f) => throw f, (data) => data); // AsyncError(Failure) sinon
+  return res.fold((f) => throw f, (load) => load); // AsyncError(Failure) sinon
 });
 ```
 
@@ -85,7 +100,7 @@ class AlimentNotifier extends ChangeNotifier {
 
   Future<void> load() async {
     final res = await repo.getAliments();
-    res.fold((f) => error = f.message, (data) { error = null; items = data; });
+    res.fold((f) => error = f.message, (load) { error = null; items = load.value; });
     notifyListeners();
   }
 }

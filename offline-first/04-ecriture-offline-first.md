@@ -92,3 +92,14 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
   et le serveur reçoit un **doublon**.
 - **Parité** : l'effet local optimiste produit le **même état** que le retour
   serveur.
+
+## 4.4 Après une écriture, prévenir ce qui en dépend
+
+Le Repository qui écrit **oublie les caches touchés**, puis émet un flux `changes` ;
+les états concernés se relisent.
+
+- Oublier **seulement après la confirmation du serveur**. Après une écriture hors
+  ligne, ne rien effacer : la copie est peut-être la seule. Les écrans dépendants
+  montrent l'ancienne valeur jusqu'à la synchronisation.
+- **Jamais d'émission depuis un effacement de session** ([09](09-cache-hive.md)
+  §9.9) : les états se reliraient sur une session morte.

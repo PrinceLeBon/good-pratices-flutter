@@ -63,9 +63,10 @@ partirait jamais.
 À la reconnexion, on rejoue la file **dans l'ordre** :
 
 ```
-pour chaque op non synchronisée (FIFO) :
+pour chaque op non synchronisée et non refusée (FIFO) :
    rejouer via le Repository, mais SANS ré-appliquer l'effet local
    (applyLocalEffects: false) — l'effet a déjà été appliqué offline.
+   une exception s'échappe : la signaler avec sa pile, marquer l'op, continuer
    si succès réseau : marquer synced = true, réconcilier les ids
    si erreur réseau : arrêter (laisser pending, on réessaiera)
    si erreur métier : marquer en échec / logguer (op invalide)
@@ -80,6 +81,20 @@ Points cruciaux :
   ne pas recréer offline si toujours hors ligne → renvoyer `Left` « pending ».
 - **Ordre FIFO** : les ops dépendantes (créer un lot puis une vente sur ce lot)
   doivent se rejouer dans l'ordre de création.
+
+**La passe ne s'arrête jamais sur une exception.**
+
+1. La passe appelle le Repository dans une fonction qui **ne lève jamais** : une
+   exception imprévue arrêterait la file pour de bon.
+2. Une file chaînée par `previous.then(...)` a toujours un `onError`.
+3. Le rejeu **ne lit pas l'état « hors ligne »** : il tente l'appel, et un
+   `NetworkFailure` reporte l'opération (horloge injectée).
+4. Une libération de lignes venue de l'extérieur **attend la passe en vol**, sinon
+   la garde contre les boucles voit une boucle qui n'existe pas.
+
+La règle 1 est la seule exception à « une `Error` est relancée »
+([02](02-reseau-et-erreurs.md) §2.4) : ici elle est rattrapée, **envoyée au rapport
+d'erreur avec sa pile**, et l'opération est marquée en échec.
 
 ## 6.4 Réconciliation des ids local ↔ serveur
 

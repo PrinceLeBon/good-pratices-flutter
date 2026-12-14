@@ -47,7 +47,8 @@ aussi pour une écriture en ligne seulement (§4.0).
 ```dart
 Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
   try {
-    if (await connectivity.checkConnection()) {
+    // Au rejeu, on tente toujours l'appel (06 §6.3).
+    if (isReplay || await connectivity.checkConnection()) {
       try {
         final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
         await cacheQuietly(() => local.save(created)); // cf. 03 §3.2
@@ -60,7 +61,6 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
         return Left(toFailure(e, st)); // 4xx/5xx : erreur métier, pas de fallback
       }
     }
-    if (isReplay) return Left(const NetworkFailure());
     return _createXOffline(input);
   } catch (e, st) {
     return Left(toFailure(e, st));
@@ -79,8 +79,8 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
 ## 4.3 Règles clés
 
 - **`isReplay`** : au rejeu de la file, l'op existe déjà → ne pas la ré-enfiler
-  ni recréer offline (sinon doublon). Renvoyer un `NetworkFailure` pour la laisser
-  « pending » si toujours hors ligne.
+  ni recréer offline (sinon doublon). Tenter l'appel même si l'app se croit
+  hors ligne, et renvoyer un `NetworkFailure` pour la laisser « pending ».
 - **Validation offline = validation backend** : rejouer les mêmes règles (stock,
   champ requis…) → ne pas enfiler une op qui échouera à la sync et
   « disparaîtra » au refresh.

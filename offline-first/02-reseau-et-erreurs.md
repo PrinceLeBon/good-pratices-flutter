@@ -237,6 +237,19 @@ disparaître. D'où les `catch (e, st)` qui transmettent la pile à `toFailure`.
 Une forme de réponse inattendue n'est pas un défaut du code : le provider l'a
 déjà convertie en réponse inexploitable (§2.2.1) avant ce point.
 
+**Une annulation n'est pas un échec.** L'utilisateur qui ferme un sélecteur natif
+(photo, fichier, partage, paiement) n'a rien raté. « Annulé » est une issue normale,
+rangée **à droite** de l'`Either`, dans un type scellé propre à l'action, jamais dans
+un `Failure` : sinon elle est comptée, remontée et affichée comme une erreur.
+
+```dart
+sealed class PickResult { const PickResult(); }
+final class Picked    extends PickResult { const Picked(this.path); final String path; }
+final class Cancelled extends PickResult { const Cancelled(); }
+
+Future<Either<Failure, PickResult>> pickPhoto();
+```
+
 **401 et 403 ne disent pas la même chose.**
 
 - **403** : le serveur connaît l'utilisateur et lui refuse ce droit. La session

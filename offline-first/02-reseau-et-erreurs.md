@@ -168,13 +168,32 @@ sealed class Failure {
   const Failure(this.message);
 }
 class NetworkFailure extends Failure { const NetworkFailure([super.m = 'Pas de connexion']); }
-class ServerFailure  extends Failure { final int? code; const ServerFailure(super.m, {this.code}); } // 5xx
+class ServerFailure  extends Failure { // 5xx
+  final int? statusCode; final String? code;
+  const ServerFailure(super.m, {this.statusCode, this.code});
+}
 class AuthFailure      extends Failure { const AuthFailure([super.m = 'Session expirée']); }    // 401 + jeton courant
-class ForbiddenFailure extends Failure { const ForbiddenFailure([super.m = 'Accès refusé']); }  // 403
-class ClientFailure  extends Failure { final int? code; const ClientFailure(super.m, {this.code}); } // autres 4xx
+class ForbiddenFailure extends Failure { // 403
+  final String? code;
+  const ForbiddenFailure([super.m = 'Accès refusé', this.code]);
+}
+class ClientFailure  extends Failure { // autres 4xx
+  final int? statusCode; final String? code;
+  const ClientFailure(super.m, {this.statusCode, this.code});
+}
 class CacheFailure   extends Failure { const CacheFailure([super.m = 'Erreur locale']); }
 class UnknownFailure extends Failure { const UnknownFailure(super.m); }
 ```
+
+**`statusCode` et `code` ne disent pas la même chose.** `statusCode` est le statut
+HTTP ; `code` est le code métier stable envoyé par le serveur (ex. `QUOTA_REACHED`).
+Un refus se reconnaît par `code`, jamais par le texte ni par le statut seul : deux
+refus de même statut se distinguent par leur code. Vécu (TinWin) : faute de code,
+un `contains` sur le texte.
+
+Dans un projet où `code` porte encore le statut HTTP, relire **chaque** lecture de
+`code` en migrant : une comparaison sur une valeur non typée (`dynamic`, `Object?`)
+continue de compiler et devient toujours fausse.
 
 **Pourquoi `sealed`.** Un `switch` sur un `Failure` scellé est vérifié par le
 compilateur : un cas oublié ne compile pas. C'est ce qui permet au state layer de
@@ -193,11 +212,15 @@ Failure toFailure(Object e, [StackTrace? st]) {
     if (e.statusCode == 401) {
       return e.withCurrentToken
           ? AuthFailure(e.message)                  // session expirée
-          : ClientFailure(e.message, code: 401);    // identifiants, ou session déjà fermée
+          : ClientFailure(e.message, statusCode: 401, code: e.errorCode); // identifiants, ou session déjà fermée
     }
-    if (e.isServerError) return ServerFailure(e.message, code: e.statusCode);
-    if (e.statusCode == 403) return ForbiddenFailure(e.message);
-    if (e.isClientError) return ClientFailure(e.message, code: e.statusCode);
+    if (e.isServerError) {
+      return ServerFailure(e.message, statusCode: e.statusCode, code: e.errorCode);
+    }
+    if (e.statusCode == 403) return ForbiddenFailure(e.message, e.errorCode);
+    if (e.isClientError) {
+      return ClientFailure(e.message, statusCode: e.statusCode, code: e.errorCode);
+    }
   }
   return UnknownFailure(e.toString());
 }

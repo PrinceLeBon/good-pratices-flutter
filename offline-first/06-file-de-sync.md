@@ -133,6 +133,16 @@ Astuce **forward de l'id local** : si le backend accepte de créer avec l'id
 fourni, envoyer l'id local → `idLocal == idServeur`, plus de réconciliation à
 faire (utilisé pour les référentiels comme les catégories).
 
+**Ce que le serveur ne rend qu'une fois est un paramètre obligatoire.** L'id
+serveur ou un doublon détecté ne sont portés que par la réponse à l'envoi. La méthode
+qui les écrit les demande **sans valeur par défaut**, pour qu'aucun appelant ne les
+oublie :
+
+```dart
+Future<void> markSynced(SyncAliment op,
+    {required String serverId, required bool duplicate});
+```
+
 ### 6.4.1 La relecture n'écrase jamais ce qui attend dans la file
 
 Remplacer la liste locale par la liste serveur efface une retouche faite hors

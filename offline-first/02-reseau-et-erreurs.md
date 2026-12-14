@@ -13,15 +13,25 @@ de l'OS et **gèle l'UI**.
 import 'package:http/http.dart' as http;
 
 class ApiHttp {
-  ApiHttp._();
-  static const Duration defaultTimeout = Duration(seconds: 10);
+  ApiHttp({http.Client? client, this.timeout = const Duration(seconds: 10)})
+      : _client = client ?? http.Client();
+  final http.Client _client;
+  final Duration timeout;
 
-  static Future<http.Response> get(Uri url,
+  Future<http.Response> get(Uri url,
           {Map<String, String>? headers, Duration? timeout}) =>
-      http.get(url, headers: headers).timeout(timeout ?? defaultTimeout);
+      _client.get(url, headers: headers).timeout(timeout ?? this.timeout);
   // post, put, patch, delete : idem.
 }
 ```
+
+**Une instance unique, injectée** (`api`), plutôt que des méthodes statiques :
+
+- multi-locataire : l'adresse et le jeton changent **ensemble**, par un seul appel
+  (`useTarget(url, token)`), jamais par deux affectations séparées ;
+- tests : on injecte un faux client et un délai de 20 ms ;
+- un champ statique créé au premier appel ne se double que pour le premier test
+  d'un fichier.
 
 ## 2.2 Exception HTTP typée : `ApiHttpException` (côté provider)
 
@@ -57,7 +67,7 @@ Provider (lecture) :
 
 ```dart
 Future<List<Aliment>> getAliments(String fermeId, String token) async {
-  final res = await ApiHttp.get(Uri.parse('$_baseUrl/$fermeId'),
+  final res = await api.get(Uri.parse('$_baseUrl/$fermeId'),
       headers: {'Authorization': 'Bearer $token'});
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throwFor(res, 'Failed to load aliments',

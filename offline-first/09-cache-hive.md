@@ -265,6 +265,11 @@ sauvegarde emporte et ce que la fin de session efface.
 Une clé sans classe est un bug en attente : soit elle survit à la déconnexion et
 montre l'ancien compte, soit elle est effacée alors qu'elle valait pour tous.
 
+**Un drapeau effaçable ne garantit pas « une seule fois ».** La déconnexion ou la
+réinstallation le vide. Pour un parcours à ne jouer qu'une fois : un paramètre de
+navigation posé par le seul chemin concerné, ou une donnée du serveur. Une lecture
+asynchrone qui décide d'un écran a **trois** états : inconnu, oui, non.
+
 ## 9.11 Intégration Repository
 
 Le `LocalProvider` fournit `getAll` / `save` / `put` / `delete` au Repository,

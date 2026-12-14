@@ -15,6 +15,8 @@ Bonnes pratiques pour les couches **données** (providers remote/local) et
 7. [Service de connectivité](07-connectivite.md) — interface vs sonde serveur
 8. [État agnostique](08-etat-agnostique.md) — un contrat, N state managers (Cubit/GetX/Riverpod…)
 9. [Cache local Hive](09-cache-hive.md) — `LocalProvider`, `Box<X>` typée
+10. [Observabilité](10-observabilite.md) : point de remontée unique, filtre du rapport d'erreur
+11. [Session et jeton](11-session-et-jeton.md) : renouvellement unique, réponses tardives, fin de session
 
 ## Le modèle en une image
 
@@ -41,7 +43,9 @@ Repository                                          ← orchestre online/offline
    copie ; 4xx → `Failure`. Elle rend un `Load<T>` qui dit d'où vient la donnée et de
    quand elle date. Exception : une donnée **critique de fraîcheur** (qui peut
    être révoquée, expirée ou retirée) ne se sert jamais du cache ([03](03-lecture-offline-first.md) §3.5).
-6. **Écriture offline-first par défaut** : réseau → effet local + file de sync ;
+6. **Écriture offline-first par défaut** : réseau → effet local + file de sync
+   (si le serveur tolère le rejeu, sinon l'issue est incertaine : aucun renvoi
+   automatique) ;
    4xx/5xx → `Failure`. Exception : une écriture que le serveur peut annuler ou
    contester, qui engage de l'argent, ou qui dépend d'un état qu'il recalcule, est
    **en ligne seulement** : ni file ni effet optimiste ([04](04-ecriture-offline-first.md) §4.0).

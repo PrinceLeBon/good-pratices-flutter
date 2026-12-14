@@ -33,16 +33,22 @@ C'est le pendant, côté écriture, de la lecture critique de fraîcheur
 | Situation | Comportement | Retour |
 |---|---|---|
 | En ligne + succès | `remote.createX` → `local.save` | `Right(x)` |
-| En ligne, **erreur réseau** | effet local optimiste + **file de sync** | `Right(x)` |
+| En ligne, **erreur réseau** | effet local optimiste + **file de sync** (si le serveur tolère le rejeu) | `Right(x)` |
 | En ligne, **4xx/5xx** | rien (pas de fallback) | `Left(Failure)` |
 | Hors ligne | effet local optimiste + file de sync | `Right(x)` |
+
+La file suppose que le serveur **tolère le rejeu** : après une erreur réseau, il a
+peut-être déjà reçu l'écriture. S'il créerait un doublon, l'issue est **incertaine**
+et rien n'est renvoyé automatiquement ([06](06-file-de-sync.md) §6.6.1). Cela vaut
+aussi pour une écriture en ligne seulement (§4.0).
 
 ## 4.2 Squelette
 
 ```dart
 Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
   try {
-    if (await connectivity.checkConnection()) {
+    // Au rejeu, on tente toujours l'appel (06 §6.3).
+    if (isReplay || await connectivity.checkConnection()) {
       try {
         final created = await remote.createX(input); // lève ApiHttpException sur non-2xx
         await cacheQuietly(() => local.save(created)); // cf. 03 §3.2
@@ -55,7 +61,6 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
         return Left(toFailure(e, st)); // 4xx/5xx : erreur métier, pas de fallback
       }
     }
-    if (isReplay) return Left(const NetworkFailure());
     return _createXOffline(input);
   } catch (e, st) {
     return Left(toFailure(e, st));
@@ -65,18 +70,19 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
 Future<Either<Failure, X>> _createXOffline(X input) async {
   // 1) Valider comme le backend (sinon on enfile une op qui sera rejetée).
   // 2) Générer un id local (uuid).
-  // 3) Effet local optimiste : local.save(x) (+ effets liés, ex. décrément stock).
-  // 4) Enfiler une op de sync (SyncXxx) — cf. 06.
+  // Sous le verrou partagé avec la relecture (06 §6.2), dans cet ordre :
+  // 3) Enfiler une op de sync (SyncXxx).
+  // 4) Effet local optimiste : local.save(x) (+ effets liés, ex. décrément stock).
 }
 ```
 
 ## 4.3 Règles clés
 
 - **`isReplay`** : au rejeu de la file, l'op existe déjà → ne pas la ré-enfiler
-  ni recréer offline (sinon doublon). Renvoyer un `NetworkFailure` pour la laisser
-  « pending » si toujours hors ligne.
-- **Validation offline = validation backend** : rejouer les mêmes règles (stock,
-  champ requis…) → ne pas enfiler une op qui échouera à la sync et
+  ni recréer offline (sinon doublon). Tenter l'appel même si l'app se croit
+  hors ligne, et renvoyer un `NetworkFailure` pour la laisser « pending ».
+- **Validation offline = validation backend**, pour les règles de **forme**
+  seulement (champ requis, format, borne) → ne pas enfiler une op qui échouera à la sync et
   « disparaîtra » au refresh.
 - **Effets idempotents / valeurs absolues** (`stock = X` plutôt que `+= n`) → le
   rejeu multiple donne le même résultat.
@@ -86,3 +92,19 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
   et le serveur reçoit un **doublon**.
 - **Parité** : l'effet local optimiste produit le **même état** que le retour
   serveur.
+
+**Le téléphone ne juge jamais une règle de temps ou d'état.** Expiration d'une
+tentative, quota, stock partagé : hors ligne, la saisie est gardée et l'envoi
+tranche. Quand le serveur répond « plus rien en cours », la copie locale s'efface
+sur **toutes** les branches.
+
+## 4.4 Après une écriture, prévenir ce qui en dépend
+
+Le Repository qui écrit **oublie les caches touchés**, puis émet un flux `changes` ;
+les états concernés se relisent.
+
+- Oublier **seulement après la confirmation du serveur**. Après une écriture hors
+  ligne, ne rien effacer : la copie est peut-être la seule. Les écrans dépendants
+  montrent l'ancienne valeur jusqu'à la synchronisation.
+- **Jamais d'émission depuis un effacement de session** ([09](09-cache-hive.md)
+  §9.9) : les états se reliraient sur une session morte.

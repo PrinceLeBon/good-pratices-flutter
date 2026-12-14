@@ -33,7 +33,7 @@ court. Plus fiable mais plus lent → **à ne pas faire avant chaque appel**.
 ```dart
 Future<bool> hasServerConnection() async {
   try {
-    final res = await ApiHttp.get(Uri.parse('$baseUrl/health'),
+    final res = await api.get(Uri.parse('$baseUrl/health'),
         timeout: const Duration(seconds: 4));
     return res.statusCode >= 200 && res.statusCode < 500;
   } catch (_) {

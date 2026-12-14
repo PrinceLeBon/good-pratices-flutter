@@ -15,6 +15,7 @@ class SyncAliment {
   final Aliment aliment;    // payload complet à rejouer
   final DateTime timestamp; // ordre de rejeu (FIFO)
   bool synced;              // déjà rejoué ?
+  bool failed;              // refusée ou en erreur : gardée et visible (§6.3)
 }
 ```
 
@@ -30,21 +31,66 @@ final op = SyncAliment(
   timestamp: DateTime.now(),
   synced: false,
 );
-await syncService.addToSyncQueue(type: 'create', syncOperation: op);
+await storeLock.run(() async {
+  await syncService.addToSyncQueue(type: 'create', syncOperation: op); // d'abord
+  await local.save(newAliment);                                        // ensuite
+});
 ```
+
+**Mise en file et écriture locale forment une seule opération.** Sinon une relecture
+qui se glisse entre les deux voit une ligne modifiée sans écriture en attente, et
+l'écrase (§6.4.1). Hive n'a pas de transaction : on partage un **verrou unique**
+entre cette écriture et la relecture du miroir.
+
+```dart
+class StoreLock {
+  Future<void> _tail = Future.value();
+
+  Future<T> run<T>(Future<T> Function() body) {
+    final result = _tail.then((_) => body());
+    _tail = result.then((_) {}, onError: (_) {}); // un échec ne bloque pas la suite
+    return result;
+  }
+}
+```
+
+**La file d'abord.** Le verrou ne protège pas d'un arrêt de l'app entre les deux.
+Dans cet ordre, il reste une opération à rejouer qui ne se voit pas encore à
+l'écran (l'hydratation la rattrape, §6.5) ; dans l'ordre inverse, la saisie ne
+partirait jamais.
 
 ## 6.3 Rejeu — `SyncService.performSync()`
 
 À la reconnexion, on rejoue la file **dans l'ordre** :
 
 ```
-pour chaque op non synchronisée (FIFO) :
+pour chaque op non synchronisée et non refusée (FIFO) :
    rejouer via le Repository, mais SANS ré-appliquer l'effet local
    (applyLocalEffects: false) — l'effet a déjà été appliqué offline.
+   une exception s'échappe : la signaler avec sa pile, marquer l'op, continuer
    si succès réseau : marquer synced = true, réconcilier les ids
-   si erreur réseau : arrêter (laisser pending, on réessaiera)
-   si erreur métier : marquer en échec / logguer (op invalide)
+   sinon, selon outcomeOf(failure) :
+      stop    : arrêter la passe sans rien marquer, on réessaiera
+      refused : marquer l'op en échec, continuer avec la suivante
 ```
+
+Seul un **vrai refus** abandonne une opération :
+
+```dart
+enum ReplayOutcome { stop, refused }
+
+ReplayOutcome outcomeOf(Failure f) => switch (f) {
+  NetworkFailure() || ServerFailure() || AuthFailure() => ReplayOutcome.stop,
+  // Jeton périmé, délai dépassé, trop de requêtes : rien n'est refusé.
+  ClientFailure(statusCode: 401 || 408 || 429) => ReplayOutcome.stop,
+  ClientFailure() || ForbiddenFailure() || CacheFailure() || UnknownFailure() =>
+    ReplayOutcome.refused,
+};
+```
+
+Une opération en échec reste **visible et protégée** (§6.4.1) ; « Réessayer » repart
+de la ligne locale. Une opération qui reçoit toujours une erreur serveur bloque la
+file : le rapport d'erreur doit le faire voir.
 
 Points cruciaux :
 
@@ -55,6 +101,20 @@ Points cruciaux :
   ne pas recréer offline si toujours hors ligne → renvoyer `Left` « pending ».
 - **Ordre FIFO** : les ops dépendantes (créer un lot puis une vente sur ce lot)
   doivent se rejouer dans l'ordre de création.
+
+**La passe ne s'arrête jamais sur une exception.**
+
+1. La passe appelle le Repository dans une fonction qui **ne lève jamais** : une
+   exception imprévue arrêterait la file pour de bon.
+2. Une file chaînée par `previous.then(...)` a toujours un `onError`.
+3. Le rejeu **ne lit pas l'état « hors ligne »** : il tente l'appel, et un
+   `NetworkFailure` reporte l'opération (horloge injectée).
+4. Une libération de lignes venue de l'extérieur **attend la passe en vol**, sinon
+   la garde contre les boucles voit une boucle qui n'existe pas.
+
+La règle 1 est la seule exception à « une `Error` est relancée »
+([02](02-reseau-et-erreurs.md) §2.4) : ici elle est rattrapée, **envoyée au rapport
+d'erreur avec sa pile**, et l'opération est marquée en échec.
 
 ## 6.4 Réconciliation des ids local ↔ serveur
 
@@ -73,6 +133,16 @@ Astuce **forward de l'id local** : si le backend accepte de créer avec l'id
 fourni, envoyer l'id local → `idLocal == idServeur`, plus de réconciliation à
 faire (utilisé pour les référentiels comme les catégories).
 
+**Ce que le serveur ne rend qu'une fois est un paramètre obligatoire.** L'id
+serveur ou un doublon détecté ne sont portés que par la réponse à l'envoi. La méthode
+qui les écrit les demande **sans valeur par défaut**, pour qu'aucun appelant ne les
+oublie :
+
+```dart
+Future<void> markSynced(SyncAliment op,
+    {required String serverId, required bool duplicate});
+```
+
 ### 6.4.1 La relecture n'écrase jamais ce qui attend dans la file
 
 Remplacer la liste locale par la liste serveur efface une retouche faite hors
@@ -84,7 +154,7 @@ identifiants qui ont une **écriture en attente** dans la file, **échecs compri
   horodatages, id définitif).
 
 ```dart
-Future<void> mirror(List<Bien> fromServer) async {
+Future<void> mirror(List<Bien> fromServer) => storeLock.run(() async {
   final pending = await sync.unsyncedClientIds(); // échecs compris
   final current = {for (final b in local.getAll()?.value ?? <Bien>[]) b.clientId: b};
   final next = <Bien>[
@@ -98,7 +168,7 @@ Future<void> mirror(List<Bien> fromServer) async {
         !fromServer.any((s) => s.clientId == b.clientId)),
   ];
   await local.replaceAll(next);
-}
+});
 ```
 
 La frontière entre champs serveur et champs de saisie (`withServerFields`) se
@@ -130,7 +200,23 @@ Le rejeu peut arriver **plusieurs fois** (crash, double reconnexion). Donc :
 
 - Effets en **valeur absolue** quand possible (`stock = X` plutôt que `+= n`).
 - Le backend doit tolérer un rejeu (id fourni → upsert, ou détection de doublon).
+  S'il ne le tolère pas, l'écriture ne va **pas** dans la file (§6.6.1).
 - Une op déjà `synced` n'est jamais rejouée.
+
+### 6.6.1 Une écriture a trois issues : réussie, échouée, incertaine
+
+Quand la requête est partie (ou que rien ne prouve le contraire : délai dépassé,
+coupure après envoi) et que la réponse manque, l'issue est **incertaine** : le
+serveur a peut-être fait l'écriture. Pour une écriture qu'il ne sait pas
+dédoublonner :
+
+- **ne jamais la renvoyer automatiquement** ;
+- **relire l'état serveur** avant de conclure ; une relecture qui montre l'effet
+  attendu vaut succès ;
+- **garder le brouillon** tant que l'issue n'est pas connue ;
+- **le dire** à l'écran (« vérification en cours »).
+
+Relire aussi l'état **juste avant** une écriture que le serveur ne contrôle pas.
 
 ## 6.7 Pièges connus
 

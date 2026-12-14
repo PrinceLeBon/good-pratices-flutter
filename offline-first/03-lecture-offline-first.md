@@ -28,6 +28,11 @@ une liste vide seulement quand le serveur a réellement répondu une liste vide.
 `LocalProvider` garde donc trace d'une lecture réussie (par exemple une clé
 `fetchedAt` dans la box), puisqu'une box vide ne dit pas si elle a déjà été remplie.
 
+**Exception, à déclarer lecture par lecture.** Une lecture **secondaire** (une
+recherche, par exemple) peut servir le cache, marqué comme ancien, quand le serveur
+la refuse. **Jamais** sur un 401 ni un 403, et jamais pour une lecture critique de
+fraîcheur (§3.5). Le Repository dit en commentaire pourquoi.
+
 ## 3.2 Le helper
 
 ```dart
@@ -91,13 +96,13 @@ Future<Either<Failure, Load<T>>> readOnlineFirst<T>({
         }
         return Right(Load(finalize(remote), receivedAt: receivedAt));
       } catch (e, st) {
-        if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
-        return Left(toFailure(e, st)); // 4xx -> Failure typé (cf. 02)
+        if (_serveLocalOnFailure(e)) return fallback(toFailureAndReport(e, st)); // 10 §10.2
+        return Left(toFailureAndReport(e, st)); // 4xx -> Failure typé (cf. 02)
       }
     }
     return fallback(const NetworkFailure());
   } catch (e, st) {
-    return Left(toFailure(e, st));
+    return Left(toFailureAndReport(e, st));
   }
 }
 ```
@@ -233,7 +238,7 @@ Future<Either<Failure, Certificate>> verify(String id) async {
   try {
     return Right(await remote.verify(id));
   } catch (e, st) {
-    return Left(toFailure(e, st));
+    return Left(toFailureAndReport(e, st));
   }
 }
 ```
@@ -262,3 +267,22 @@ return readOnlineFirst(
   stillSameSession: () => session.isCurrent(ticket),
 );
 ```
+
+## 3.7 Cache d'abord : afficher la copie, puis rafraîchir
+
+`readOnlineFirst` attend le réseau avant de rendre quoi que ce soit. Pour un écran
+qui doit s'ouvrir tout de suite, le Repository expose en plus la copie locale :
+
+```dart
+Load<List<Aliment>>? getCachedAliments();                 // immédiat, sans réseau
+Future<Either<Failure, Load<List<Aliment>>>> getAliments(); // rafraîchissement
+```
+
+L'état affiche la copie (si elle existe), puis rafraîchit sans bruit.
+
+- Un **rafraîchissement raté par une panne** (réseau, serveur) ne remplace jamais un
+  écran chargé : il ajoute un bandeau. Une session expirée ou un droit refusé, eux,
+  le remplacent.
+- Un écran affiché **ne repasse jamais par « chargement »**.
+- **Jamais** pour une lecture critique de fraîcheur (§3.5).
+- Extraire le motif dans un helper dès le troisième usage.

@@ -96,13 +96,13 @@ Future<Either<Failure, Load<T>>> readOnlineFirst<T>({
         }
         return Right(Load(finalize(remote), receivedAt: receivedAt));
       } catch (e, st) {
-        if (_serveLocalOnFailure(e)) return fallback(toFailure(e, st));
-        return Left(toFailure(e, st)); // 4xx -> Failure typé (cf. 02)
+        if (_serveLocalOnFailure(e)) return fallback(toFailureAndReport(e, st)); // 10 §10.2
+        return Left(toFailureAndReport(e, st)); // 4xx -> Failure typé (cf. 02)
       }
     }
     return fallback(const NetworkFailure());
   } catch (e, st) {
-    return Left(toFailure(e, st));
+    return Left(toFailureAndReport(e, st));
   }
 }
 ```
@@ -238,7 +238,7 @@ Future<Either<Failure, Certificate>> verify(String id) async {
   try {
     return Right(await remote.verify(id));
   } catch (e, st) {
-    return Left(toFailure(e, st));
+    return Left(toFailureAndReport(e, st));
   }
 }
 ```

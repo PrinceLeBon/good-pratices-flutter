@@ -254,6 +254,9 @@ Failure toFailure(Object e, [StackTrace? st]) {
 }
 ```
 
+Le Repository passe par `toFailureAndReport`, qui appelle cette table et remonte
+l'erreur ([10](10-observabilite.md) §10.1).
+
 **Une erreur de programmation n'est pas un `Failure`.** En Dart, `Exception`
 signale une situation prévisible (réseau, serveur, saisie) ; `Error` signale un
 défaut du code (`StateError`, `TypeError`, `ArgumentError`, appel sans

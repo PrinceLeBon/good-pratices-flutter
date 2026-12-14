@@ -47,6 +47,11 @@ grep -r "class ApiHttpException"        → 1 seul endroit
 grep -r "contains('SocketException')" → aucun (utiliser isNetworkError)
 ```
 
+**Faire tenir les couches par un test (conseillé).** Un test lit les sources et
+échoue si un état ou un écran importe le client HTTP, si un Repository importe le
+moteur de stockage, ou si un de ses types paraît dans une signature publique. Il
+remplace des vérifications à la main que personne ne relance.
+
 ## 5.4 Migration progressive (pas de big-bang)
 
 Cette démarche vaut pour toute mise en conformité, y compris le passage de

@@ -168,3 +168,21 @@ connexion.
 La restauration lit le **stockage local** et n'attend **jamais** le réseau : sinon
 l'app reste bloquée hors ligne. Une session révoquée se découvre au premier appel
 (401 avec le jeton courant).
+
+## 8.10 Temps réel et réponse HTTP : fusionner par identifiant
+
+Le serveur publie souvent sur le canal temps réel **avant** de répondre à l'envoi :
+l'événement précède alors la réponse. Tout ajout, d'où qu'il vienne, passe par une
+seule fusion **par identifiant**, jamais par le texte, correcte dans les deux ordres.
+
+```dart
+List<Message> appendOnce(List<Message> thread, Message message) =>
+    thread.any((m) => m.id == message.id) ? thread : [...thread, message];
+```
+
+- L'événement du canal **et** la réponse de l'envoi appellent `appendOnce`.
+- Un message optimiste, encore sans identifiant serveur, est **retiré** quand la
+  réponse arrive, dans la même mise à jour que la fusion.
+- L'objet reçu en direct est parfois incomplet (sans son auteur, par exemple) : le
+  relire avant de l'afficher comme complet.
+- Test : événement avant la réponse, puis après : un seul élément dans les deux cas.

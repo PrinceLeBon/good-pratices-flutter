@@ -158,3 +158,13 @@ if (issue is Voulu) await suite();
 Le Repository garde **une opération métier par méthode**. La mise en file et
 l'écriture locale d'une même saisie sont une seule opération : elles restent dans le
 Repository ([06](06-file-de-sync.md) §6.2).
+
+## 8.9 Ne rien décider tant que la session est inconnue
+
+Au démarrage, l'état de session vaut **« inconnu »** tant que la restauration n'est
+pas finie. Une garde de page attend la sortie de cet état avant de rediriger vers la
+connexion.
+
+La restauration lit le **stockage local** et n'attend **jamais** le réseau : sinon
+l'app reste bloquée hors ligne. Une session révoquée se découvre au premier appel
+(401 avec le jeton courant).

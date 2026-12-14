@@ -144,3 +144,17 @@ droits**, pas sur l'objet session, qui peut être réémis à l'identique.
 
 Cela vaut pour la **connexion**. La **fin** de session passe toujours par l'événement
 d'effacement ([09](09-cache-hive.md) §9.9), jamais par l'état d'authentification.
+
+## 8.8 Deux actions enchaînées se décident dans l'état
+
+Quand une **action de l'utilisateur** en entraîne une autre selon son issue, l'état
+les enchaîne, et la seconde reste publique :
+
+```dart
+emit(issue);
+if (issue is Voulu) await suite();
+```
+
+Le Repository garde **une opération métier par méthode**. La mise en file et
+l'écriture locale d'une même saisie sont une seule opération : elles restent dans le
+Repository ([06](06-file-de-sync.md) §6.2).

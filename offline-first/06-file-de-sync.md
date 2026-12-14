@@ -15,6 +15,7 @@ class SyncAliment {
   final Aliment aliment;    // payload complet à rejouer
   final DateTime timestamp; // ordre de rejeu (FIFO)
   bool synced;              // déjà rejoué ?
+  bool failed;              // refusée ou en erreur : gardée et visible (§6.3)
 }
 ```
 
@@ -68,9 +69,28 @@ pour chaque op non synchronisée et non refusée (FIFO) :
    (applyLocalEffects: false) — l'effet a déjà été appliqué offline.
    une exception s'échappe : la signaler avec sa pile, marquer l'op, continuer
    si succès réseau : marquer synced = true, réconcilier les ids
-   si erreur réseau : arrêter (laisser pending, on réessaiera)
-   si erreur métier : marquer en échec / logguer (op invalide)
+   sinon, selon outcomeOf(failure) :
+      stop    : arrêter la passe sans rien marquer, on réessaiera
+      refused : marquer l'op en échec, continuer avec la suivante
 ```
+
+Seul un **vrai refus** abandonne une opération :
+
+```dart
+enum ReplayOutcome { stop, refused }
+
+ReplayOutcome outcomeOf(Failure f) => switch (f) {
+  NetworkFailure() || ServerFailure() || AuthFailure() => ReplayOutcome.stop,
+  // Jeton périmé, délai dépassé, trop de requêtes : rien n'est refusé.
+  ClientFailure(statusCode: 401 || 408 || 429) => ReplayOutcome.stop,
+  ClientFailure() || ForbiddenFailure() || CacheFailure() || UnknownFailure() =>
+    ReplayOutcome.refused,
+};
+```
+
+Une opération en échec reste **visible et protégée** (§6.4.1) ; « Réessayer » repart
+de la ligne locale. Une opération qui reçoit toujours une erreur serveur bloque la
+file : le rapport d'erreur doit le faire voir.
 
 Points cruciaux :
 

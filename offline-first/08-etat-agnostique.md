@@ -24,7 +24,8 @@ toucher à la session, `NetworkFailure` → bandeau hors-ligne, etc.
 
 `Failure` étant scellé, un `switch` qui liste tous les cas sans `_` est vérifié par
 le compilateur : ajouter un type de `Failure` signale chaque écran qui ne le traite
-pas. Le joker `_` reste permis quand un défaut commun est voulu. Avec un
+pas. Le joker `_` reste permis quand un défaut commun est voulu, jamais pour
+traduire un échec en texte ([02](02-reseau-et-erreurs.md) §2.4). Avec un
 `Result<T>` ([05](05-conventions.md)), on `switch` sur `Ok` / `Err` au lieu du `fold`.
 
 ## 8.2 Cubit (flutter_bloc)

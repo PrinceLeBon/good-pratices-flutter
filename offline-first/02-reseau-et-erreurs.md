@@ -265,6 +265,15 @@ Future<Either<Failure, PickResult>> pickPhoto();
 > trivial, tout en permettant au state layer de **réagir par type** (voir
 > [08](08-etat-agnostique.md)).
 
+**Étendre la taxonomie sans casser les appelants.**
+
+- Un échec à traduire en texte passe par un `switch` qui liste tous les cas,
+  **sans joker** : un nouveau type ne compile pas tant qu'il n'a pas son texte.
+- Avant d'ajouter un sous-type, chercher à la main les `_` et les `is XxxFailure`
+  qui le recevraient : l'analyse ne les signale pas.
+- Si la couche d'état réagit pareil, préférer un champ typé `reason` (énumération)
+  sur un échec existant à un type de plus.
+
 ## 2.5 Les 3 couches de détection réseau
 
 1. **Check interface** (`connectivity_plus`) — rapide, mais peut mentir.

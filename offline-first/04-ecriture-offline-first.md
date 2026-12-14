@@ -33,9 +33,14 @@ C'est le pendant, côté écriture, de la lecture critique de fraîcheur
 | Situation | Comportement | Retour |
 |---|---|---|
 | En ligne + succès | `remote.createX` → `local.save` | `Right(x)` |
-| En ligne, **erreur réseau** | effet local optimiste + **file de sync** | `Right(x)` |
+| En ligne, **erreur réseau** | effet local optimiste + **file de sync** (si le serveur tolère le rejeu) | `Right(x)` |
 | En ligne, **4xx/5xx** | rien (pas de fallback) | `Left(Failure)` |
 | Hors ligne | effet local optimiste + file de sync | `Right(x)` |
+
+La file suppose que le serveur **tolère le rejeu** : après une erreur réseau, il a
+peut-être déjà reçu l'écriture. S'il créerait un doublon, l'issue est **incertaine**
+et rien n'est renvoyé automatiquement ([06](06-file-de-sync.md) §6.6.1). Cela vaut
+aussi pour une écriture en ligne seulement (§4.0).
 
 ## 4.2 Squelette
 

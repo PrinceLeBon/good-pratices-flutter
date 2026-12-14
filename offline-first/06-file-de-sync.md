@@ -130,7 +130,23 @@ Le rejeu peut arriver **plusieurs fois** (crash, double reconnexion). Donc :
 
 - Effets en **valeur absolue** quand possible (`stock = X` plutôt que `+= n`).
 - Le backend doit tolérer un rejeu (id fourni → upsert, ou détection de doublon).
+  S'il ne le tolère pas, l'écriture ne va **pas** dans la file (§6.6.1).
 - Une op déjà `synced` n'est jamais rejouée.
+
+### 6.6.1 Une écriture a trois issues : réussie, échouée, incertaine
+
+Quand la requête est partie (ou que rien ne prouve le contraire : délai dépassé,
+coupure après envoi) et que la réponse manque, l'issue est **incertaine** : le
+serveur a peut-être fait l'écriture. Pour une écriture qu'il ne sait pas
+dédoublonner :
+
+- **ne jamais la renvoyer automatiquement** ;
+- **relire l'état serveur** avant de conclure ; une relecture qui montre l'effet
+  attendu vaut succès ;
+- **garder le brouillon** tant que l'issue n'est pas connue ;
+- **le dire** à l'écran (« vérification en cours »).
+
+Relire aussi l'état **juste avant** une écriture que le serveur ne contrôle pas.
 
 ## 6.7 Pièges connus
 

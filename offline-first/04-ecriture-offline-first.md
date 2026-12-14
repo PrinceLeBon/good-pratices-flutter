@@ -81,8 +81,8 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
 - **`isReplay`** : au rejeu de la file, l'op existe déjà → ne pas la ré-enfiler
   ni recréer offline (sinon doublon). Tenter l'appel même si l'app se croit
   hors ligne, et renvoyer un `NetworkFailure` pour la laisser « pending ».
-- **Validation offline = validation backend** : rejouer les mêmes règles (stock,
-  champ requis…) → ne pas enfiler une op qui échouera à la sync et
+- **Validation offline = validation backend**, pour les règles de **forme**
+  seulement (champ requis, format, borne) → ne pas enfiler une op qui échouera à la sync et
   « disparaîtra » au refresh.
 - **Effets idempotents / valeurs absolues** (`stock = X` plutôt que `+= n`) → le
   rejeu multiple donne le même résultat.
@@ -92,6 +92,11 @@ Future<Either<Failure, X>> _createXOffline(X input) async {
   et le serveur reçoit un **doublon**.
 - **Parité** : l'effet local optimiste produit le **même état** que le retour
   serveur.
+
+**Le téléphone ne juge jamais une règle de temps ou d'état.** Expiration d'une
+tentative, quota, stock partagé : hors ligne, la saisie est gardée et l'envoi
+tranche. Quand le serveur répond « plus rien en cours », la copie locale s'efface
+sur **toutes** les branches.
 
 ## 4.4 Après une écriture, prévenir ce qui en dépend
 

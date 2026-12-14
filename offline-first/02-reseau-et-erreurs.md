@@ -278,6 +278,10 @@ final class Cancelled extends PickResult { const Cancelled(); }
 Future<Either<Failure, PickResult>> pickPhoto();
 ```
 
+**Un refus qui dépend d'un champ se décide dans le provider.** `toFailure` ne juge
+que le statut et le code métier. Quand un même nom de champ veut dire autre chose
+d'un endpoint à l'autre, la méthode du provider de cet endpoint prend la décision.
+
 **401 et 403 ne disent pas la même chose.**
 
 - **403** : le serveur connaît l'utilisateur et lui refuse ce droit. La session

@@ -16,6 +16,7 @@ Bonnes pratiques pour les couches **données** (providers remote/local) et
 8. [État agnostique](08-etat-agnostique.md) — un contrat, N state managers (Cubit/GetX/Riverpod…)
 9. [Cache local Hive](09-cache-hive.md) — `LocalProvider`, `Box<X>` typée
 10. [Observabilité](10-observabilite.md) : point de remontée unique, filtre du rapport d'erreur
+11. [Session et jeton](11-session-et-jeton.md) : renouvellement unique, réponses tardives, fin de session
 
 ## Le modèle en une image
 

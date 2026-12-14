@@ -285,6 +285,9 @@ Future<Either<Failure, PickResult>> pickPhoto();
 que le statut et le code métier. Quand un même nom de champ veut dire autre chose
 d'un endpoint à l'autre, la méthode du provider de cet endpoint prend la décision.
 
+Le renouvellement du jeton, quand il existe, est tenu par un gestionnaire unique
+([11](11-session-et-jeton.md)).
+
 **401 et 403 ne disent pas la même chose.**
 
 - **403** : le serveur connaît l'utilisateur et lui refuse ce droit. La session

@@ -30,8 +30,33 @@ final op = SyncAliment(
   timestamp: DateTime.now(),
   synced: false,
 );
-await syncService.addToSyncQueue(type: 'create', syncOperation: op);
+await storeLock.run(() async {
+  await syncService.addToSyncQueue(type: 'create', syncOperation: op); // d'abord
+  await local.save(newAliment);                                        // ensuite
+});
 ```
+
+**Mise en file et écriture locale forment une seule opération.** Sinon une relecture
+qui se glisse entre les deux voit une ligne modifiée sans écriture en attente, et
+l'écrase (§6.4.1). Hive n'a pas de transaction : on partage un **verrou unique**
+entre cette écriture et la relecture du miroir.
+
+```dart
+class StoreLock {
+  Future<void> _tail = Future.value();
+
+  Future<T> run<T>(Future<T> Function() body) {
+    final result = _tail.then((_) => body());
+    _tail = result.then((_) {}, onError: (_) {}); // un échec ne bloque pas la suite
+    return result;
+  }
+}
+```
+
+**La file d'abord.** Le verrou ne protège pas d'un arrêt de l'app entre les deux.
+Dans cet ordre, il reste une opération à rejouer qui ne se voit pas encore à
+l'écran (l'hydratation la rattrape, §6.5) ; dans l'ordre inverse, la saisie ne
+partirait jamais.
 
 ## 6.3 Rejeu — `SyncService.performSync()`
 
@@ -84,7 +109,7 @@ identifiants qui ont une **écriture en attente** dans la file, **échecs compri
   horodatages, id définitif).
 
 ```dart
-Future<void> mirror(List<Bien> fromServer) async {
+Future<void> mirror(List<Bien> fromServer) => storeLock.run(() async {
   final pending = await sync.unsyncedClientIds(); // échecs compris
   final current = {for (final b in local.getAll()?.value ?? <Bien>[]) b.clientId: b};
   final next = <Bien>[
@@ -98,7 +123,7 @@ Future<void> mirror(List<Bien> fromServer) async {
         !fromServer.any((s) => s.clientId == b.clientId)),
   ];
   await local.replaceAll(next);
-}
+});
 ```
 
 La frontière entre champs serveur et champs de saisie (`withServerFields`) se

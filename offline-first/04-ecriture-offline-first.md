@@ -70,8 +70,9 @@ Future<Either<Failure, X>> createX(X input, {bool isReplay = false}) async {
 Future<Either<Failure, X>> _createXOffline(X input) async {
   // 1) Valider comme le backend (sinon on enfile une op qui sera rejetée).
   // 2) Générer un id local (uuid).
-  // 3) Effet local optimiste : local.save(x) (+ effets liés, ex. décrément stock).
-  // 4) Enfiler une op de sync (SyncXxx) — cf. 06.
+  // Sous le verrou partagé avec la relecture (06 §6.2), dans cet ordre :
+  // 3) Enfiler une op de sync (SyncXxx).
+  // 4) Effet local optimiste : local.save(x) (+ effets liés, ex. décrément stock).
 }
 ```
 

@@ -154,17 +154,24 @@ testait le type de `dart:io` et triait mal les 5xx de l'app.
 
 ## 2.3 Détection réseau — `isNetworkError`
 
-Une **seule** fonction, jamais recopiée, jamais de `.contains('SocketException')`.
+Une **seule** fonction, jamais recopiée, qui juge par le **type**, jamais par le
+texte du message.
 
 ```dart
-bool isNetworkError(Object e) {
-  final m = e.toString().toLowerCase();
-  return m.contains('failed host lookup') || m.contains('network') ||
-      m.contains('connection') || m.contains('socket') ||
-      m.contains('timeout') || m.contains('unreachable') ||
-      m.contains('no address associated');
-}
+bool isNetworkError(Object e) =>
+    e is SocketException ||
+    e is TimeoutException ||
+    e is HandshakeException ||
+    e is http.ClientException;
 ```
+
+- **Jamais `IOException`** : trop large, un échec de fichier local n'est pas une
+  coupure.
+- **Jamais le texte** : une `FormatException` de `jsonDecode` cite le corps reçu,
+  qui peut contenir « network » ou « connection ».
+- `(a, b).wait` lève `ParallelWaitError`, que la fonction ne reconnaît pas : lancer
+  les futurs, `Future.wait([...], eagerError: true)` sur une liste, puis attendre
+  chacun.
 
 ## 2.4 Taxonomie `Failure` (contrat Repository → State)
 

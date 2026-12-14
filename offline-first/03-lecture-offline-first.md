@@ -28,6 +28,11 @@ une liste vide seulement quand le serveur a réellement répondu une liste vide.
 `LocalProvider` garde donc trace d'une lecture réussie (par exemple une clé
 `fetchedAt` dans la box), puisqu'une box vide ne dit pas si elle a déjà été remplie.
 
+**Exception, à déclarer lecture par lecture.** Une lecture **secondaire** (une
+recherche, par exemple) peut servir le cache, marqué comme ancien, quand le serveur
+la refuse. **Jamais** sur un 401 ni un 403, et jamais pour une lecture critique de
+fraîcheur (§3.5). Le Repository dit en commentaire pourquoi.
+
 ## 3.2 Le helper
 
 ```dart

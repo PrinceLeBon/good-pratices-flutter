@@ -262,3 +262,22 @@ return readOnlineFirst(
   stillSameSession: () => session.isCurrent(ticket),
 );
 ```
+
+## 3.7 Cache d'abord : afficher la copie, puis rafraîchir
+
+`readOnlineFirst` attend le réseau avant de rendre quoi que ce soit. Pour un écran
+qui doit s'ouvrir tout de suite, le Repository expose en plus la copie locale :
+
+```dart
+Load<List<Aliment>>? getCachedAliments();                 // immédiat, sans réseau
+Future<Either<Failure, Load<List<Aliment>>>> getAliments(); // rafraîchissement
+```
+
+L'état affiche la copie (si elle existe), puis rafraîchit sans bruit.
+
+- Un **rafraîchissement raté par une panne** (réseau, serveur) ne remplace jamais un
+  écran chargé : il ajoute un bandeau. Une session expirée ou un droit refusé, eux,
+  le remplacent.
+- Un écran affiché **ne repasse jamais par « chargement »**.
+- **Jamais** pour une lecture critique de fraîcheur (§3.5).
+- Extraire le motif dans un helper dès le troisième usage.

@@ -33,6 +33,17 @@ class ApiHttp {
 - un champ statique créé au premier appel ne se double que pour le premier test
   d'un fichier.
 
+**Un délai par usage.** Valeurs de départ :
+
+| Usage | Délai |
+|---|---|
+| Lecture | 10 s |
+| Écriture | 30 s (coupée trop tôt, son issue devient incertaine, [06](06-file-de-sync.md) §6.6.1) |
+| Démarrage, **si une copie locale existe** | 5 s |
+| Envoi de fichier | 2 min |
+
+`post`, `put`, `patch` et `delete` prennent donc 30 s par défaut.
+
 ## 2.2 Exception HTTP typée : `ApiHttpException` (côté provider)
 
 Le provider lève **cette** classe sur non-2xx : elle porte le **code HTTP**, le

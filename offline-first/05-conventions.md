@@ -58,6 +58,9 @@ Cette démarche vaut pour toute mise en conformité, y compris le passage de
 `Either<String, T>` à `Either<Failure, T>`.
 
 1. **Expand** — créer les helpers partagés + tests, migrer 1-2 cas pilotes.
+   Quand la persistance vit dans de grandes classes statiques, un nouveau cache
+   prend sa propre classe `XxxLocalProvider` ([09](09-cache-hive.md) : boîte typée
+   ou JSON, ouverture protégée) au lieu de grossir l'existant.
 2. **Migrate** — migrer les lectures visibles (listes + pull-to-refresh), par lots.
 3. **Contract** : dédupliquer, harmoniser les providers (lever `ApiHttpException`).
 

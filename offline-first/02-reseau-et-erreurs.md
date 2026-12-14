@@ -306,6 +306,12 @@ d'un endpoint à l'autre, la méthode du provider de cet endpoint prend la déci
 - Si la couche d'état réagit pareil, préférer un champ typé `reason` (énumération)
   sur un échec existant à un type de plus.
 
+**Un SDK tiers a sa propre table d'erreurs.** Quand un SDK remplace le client
+HTTP, ses erreurs ne sont pas forcément des `Exception` et ses pannes réseau sont
+des codes numériques. Le provider lève l'erreur du SDK ; un convertisseur dédié,
+vérifié contre les constantes du SDK, en fait un `Failure` dans le Repository, et
+`isNetworkError` reçoit ces codes. Pour ce SDK, c'est la seule autre table permise.
+
 ## 2.5 Les 3 couches de détection réseau
 
 1. **Check interface** (`connectivity_plus`) — rapide, mais peut mentir.

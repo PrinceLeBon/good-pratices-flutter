@@ -36,7 +36,8 @@ class AlimentLoading extends AlimentState {}
 class AlimentLoaded  extends AlimentState {
   final List<Aliment> items;
   final DateTime? staleSince; // non null : copie locale, afficher un bandeau
-  AlimentLoaded(this.items, {this.staleSince});
+  final String? refreshError; // rafraîchissement raté, l'écran reste (03 §3.7)
+  AlimentLoaded(this.items, {this.staleSince, this.refreshError});
 }
 class AlimentNeedLogin extends AlimentState {}
 class AlimentError   extends AlimentState { final String message; AlimentError(this.message); }
@@ -45,13 +46,25 @@ class AlimentCubit extends Cubit<AlimentState> {
   final AlimentRepository repo;
   AlimentCubit(this.repo) : super(AlimentLoading());
 
+  int _generation = 0;
+
   Future<void> load() async {
-    emit(AlimentLoading());
+    final generation = ++_generation;
+    if (state is! AlimentLoaded) emit(AlimentLoading());
     final res = await repo.getAliments();
+    if (isClosed || generation != _generation) return; // réponse périmée
     res.fold(
-      (f) => switch (f) {
-        AuthFailure() => emit(AlimentNeedLogin()), // 401 avec jeton courant seulement
-        _             => emit(AlimentError(f.message)),
+      (f) {
+        final shown = state;
+        switch (f) {
+          case AuthFailure(): // 401 avec jeton courant seulement
+            emit(AlimentNeedLogin());
+          case NetworkFailure() || ServerFailure() when shown is AlimentLoaded:
+            emit(AlimentLoaded(shown.items,
+                staleSince: shown.staleSince, refreshError: f.message));
+          case _:
+            emit(AlimentError(f.message));
+        }
       },
       (load) => emit(AlimentLoaded(load.value,
           staleSince: load.isStale ? load.receivedAt : null)),
@@ -59,6 +72,15 @@ class AlimentCubit extends Cubit<AlimentState> {
   }
 }
 ```
+
+**Garde de génération.** Tout état qui lance des lectures concurrentes (liste
+paginée, recherche, « Réessayer », lectures parallèles) compte ses demandes et
+**jette** la réponse d'une génération ancienne.
+
+- Une liste paginée relue relit **autant d'éléments qu'affichés** et dédoublonne
+  par id.
+- Après un événement qui change le serveur, partir d'une lecture **neuve**, sans
+  rejoindre celle déjà en vol.
 
 ## 8.3 GetX
 

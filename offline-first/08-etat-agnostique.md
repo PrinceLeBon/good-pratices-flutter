@@ -135,3 +135,12 @@ class AlimentNotifier extends ChangeNotifier {
   type de `Failure`.
 - Aucune logique offline/online dans le state layer — tout est dans le Repository.
 - Changer de state manager = réécrire **seulement** l'adaptateur.
+
+## 8.7 Un état créé avant la connexion suit la session
+
+Un état créé pour un visiteur garde ses services de visiteur après la connexion. Il
+**écoute la session** et adopte le nouveau compte. Filtrer l'écoute sur l'**id et les
+droits**, pas sur l'objet session, qui peut être réémis à l'identique.
+
+Cela vaut pour la **connexion**. La **fin** de session passe toujours par l'événement
+d'effacement ([09](09-cache-hive.md) §9.9), jamais par l'état d'authentification.
